@@ -1,0 +1,322 @@
+{
+  "_doc": "Busca de preços do servidor Xeon. Cada categoria tem buscas por loja e regras de título (regex, minúsculas, sem acento). Editar aqui e rodar de novo; nada mais precisa mudar.",
+  "importacao": {
+    "_doc": "Estimativa da Remessa Conforme para itens da AliExpress (o preço da API vem sem imposto: tax_rate 0.00). Conferir sempre no checkout.",
+    "icms": 0.2,
+    "ii_ate_50_usd": 0.2,
+    "ii_acima_50_usd": 0.6,
+    "deducao_usd_acima_50": 20,
+    "usd_brl_reserva": 5.5
+  },
+  "alerta_queda_minima": 0.03,
+  "categorias": {
+    "kit": {
+      "nome": "Kit MR9A Pro Max + 2680 v4 + 64 GB",
+      "unidade": "kit",
+      "buscas": {
+        "shopee": [
+          "kit x99 machinist mr9a pro max 2680v4",
+          "kit machinist mr9a 2680 v4 64gb",
+          "kit xeon 2680v4 64gb x99"
+        ],
+        "aliexpress": [],
+        "mercadolivre": [
+          "machinist mr9a pro max 2680 v4 64gb",
+          "kit x99 2680 v4 64gb"
+        ]
+      },
+      "incluir": [
+        "mr9a",
+        "pro ?max",
+        "2680",
+        "64 ?gb|4 ?x ?16|2 ?x ?32"
+      ],
+      "excluir": [
+        "espelho",
+        "bios",
+        "arquivo",
+        "cooler sozinho"
+      ]
+    },
+    "placa": {
+      "nome": "Placa Machinist MR9A Pro Max",
+      "unidade": "placa",
+      "buscas": {
+        "shopee": [
+          "machinist mr9a pro max",
+          "placa mae x99 mr9a pro max"
+        ],
+        "aliexpress": [
+          "machinist mr9a pro max"
+        ],
+        "mercadolivre": [
+          "machinist mr9a pro max"
+        ]
+      },
+      "incluir": [
+        "mr9a",
+        "pro ?max"
+      ],
+      "excluir": [
+        "espelho",
+        "bios",
+        "arquivo",
+        "2 pecas",
+        "2 unidades",
+        "cabo"
+      ],
+      "aliexpress_obs": "Na AliExpress o preço é o da variação mais barata do anúncio, que costuma ser só a placa, mesmo quando o título fala em kit."
+    },
+    "cpu": {
+      "nome": "Xeon E5-2680 v4",
+      "unidade": "cpu",
+      "buscas": {
+        "shopee": [
+          "xeon e5 2680 v4",
+          "processador xeon 2680v4"
+        ],
+        "aliexpress": [
+          "xeon e5 2680 v4 cpu"
+        ],
+        "kabum": [
+          "xeon-e5-2680-v4"
+        ],
+        "mercadolivre": [
+          "xeon e5 2680 v4"
+        ]
+      },
+      "incluir": [
+        "2680 ?v4|2680v4"
+      ],
+      "excluir": [
+        "placa",
+        "kit",
+        "combo",
+        "conjunto",
+        "motherboard",
+        "mae",
+        "cooler",
+        "2 pecas",
+        "par ",
+        "servidor",
+        "computador",
+        "workstation",
+        "pc gamer",
+        "desktop completo"
+      ]
+    },
+    "ram": {
+      "nome": "64 GB DDR4 ECC REG (servidor)",
+      "unidade": "por_gb",
+      "alvo_gb": 64,
+      "buscas": {
+        "shopee": [
+          "memoria ddr4 16gb ecc reg servidor",
+          "memoria ddr4 32gb ecc reg",
+          "memoria ddr4 rdimm 16gb 2400"
+        ],
+        "aliexpress": [
+          "ddr4 16gb ecc reg 2400 server ram",
+          "ddr4 32gb ecc reg server ram"
+        ],
+        "kabum": [
+          "memoria-ddr4-ecc"
+        ],
+        "mercadolivre": [
+          "memoria ddr4 16gb ecc registrada",
+          "memoria ddr4 32gb ecc registrada"
+        ]
+      },
+      "incluir": [
+        "ddr4",
+        "ecc|reg|rdimm|registered|servidor|server"
+      ],
+      "excluir": [
+        "notebook",
+        "sodimm",
+        "so-dimm",
+        "ddr3",
+        "udimm",
+        "non-ecc",
+        "nao ecc",
+        "placa",
+        "kit x99",
+        "combo",
+        "conjunto",
+        "2680",
+        "processador",
+        "lrdimm"
+      ]
+    },
+    "ssd": {
+      "nome": "SSD ~500 GB com cache DRAM (marca conhecida)",
+      "unidade": "ssd",
+      "buscas": {
+        "shopee": [
+          "ssd samsung 970 evo plus 500gb",
+          "ssd samsung 870 evo 500gb",
+          "ssd kingston kc3000 512gb",
+          "ssd crucial mx500 500gb",
+          "ssd wd red sn700 500gb",
+          "ssd samsung pm9a1 512gb"
+        ],
+        "mercadolivre": [
+          "ssd samsung 970 evo plus 500gb",
+          "ssd samsung 870 evo 500gb",
+          "ssd kingston kc3000 512gb",
+          "ssd kingston kc600 512gb",
+          "ssd crucial mx500 500gb",
+          "ssd crucial t500 500gb",
+          "ssd wd red sn700 500gb",
+          "ssd sk hynix p41 500gb",
+          "ssd samsung pm893 480gb",
+          "ssd samsung pm9a1 512gb"
+        ],
+        "kabum": [
+          "ssd-samsung-970-evo-plus",
+          "ssd-samsung-870-evo",
+          "ssd-kingston-kc3000",
+          "ssd-crucial-mx500",
+          "ssd-crucial-t500",
+          "ssd-wd-red"
+        ],
+        "aliexpress": [
+          "samsung pm9a1 512gb",
+          "samsung 970 evo plus 500gb"
+        ]
+      },
+      "incluir": [
+        "ssd|nvme|m\\.2",
+        "480 ?gb|500 ?gb|512 ?gb",
+        "970 ?evo ?plus|970 ?pro|980 ?pro|990 ?pro|870 ?evo|860 ?evo|860 ?pro|pm9a1|pm981|pm883|pm893|pm897|sn700|red sa500|sa500|sn750|sn850|kc3000|fury renegade|kc600|dc600m|dc500m|mx500|\\bt500\\b|p5 ?plus|platinum p41|\\bp41\\b|\\bp31\\b|firecuda 530|ironwolf 525|mp600 pro|s4510|s4520|micron 5300|micron 5400"
+      ],
+      "excluir": [
+        "externo",
+        "case",
+        "gaveta",
+        "adaptador",
+        "enclosure",
+        "dissipador",
+        "notebook completo",
+        "portatil",
+        "usado",
+        "sn770",
+        "sn580",
+        "\\bnv[123]\\b",
+        "a400",
+        "\\bp3\\b",
+        "bx500",
+        "990 ?evo",
+        "980(?! ?pro)",
+        "qvo",
+        "falsificado",
+        "replica"
+      ],
+      "obs": "Só linhas com cache DRAM de marcas conhecidas (lista no 3º 'incluir'): Samsung 970 EVO Plus/870 EVO/980 PRO/PM9A1/PM883/PM893, Kingston KC3000/KC600/Fury Renegade/DC600M, Crucial MX500/T500/P5 Plus, WD Red SN700/SA500/SN850, SK hynix P41/P31, Seagate FireCuda 530/IronWolf 525, Intel S4510, Micron 5300/5400. Linhas sem DRAM (NV1-3, A400, SN770, SN580, P3, BX500, 980, 990 EVO, QVO) ficam de fora. AliExpress: Samsung barato tem risco de falsificação (ou OEM PM9A1 sem garantia)."
+    },
+    "hdd": {
+      "nome": "HD para servidor/NAS (CMR, 24x7, 8 TB+)",
+      "unidade": "por_tb",
+      "buscas": {
+        "shopee": [
+          "hd wd red plus",
+          "hd seagate ironwolf",
+          "hd toshiba n300",
+          "hd seagate exos",
+          "hd wd ultrastar",
+          "hd 16tb exos",
+          "hd 18tb",
+          "hd 20tb nas"
+        ],
+        "aliexpress": [
+          "seagate exos hdd",
+          "wd ultrastar hdd"
+        ],
+        "kabum": [
+          "hd-wd-red-plus",
+          "hd-ironwolf",
+          "hd-toshiba-n300",
+          "hd-seagate-exos"
+        ],
+        "mercadolivre": [
+          "hd wd red plus",
+          "hd seagate ironwolf",
+          "hd seagate exos",
+          "hd toshiba n300",
+          "hd wd ultrastar"
+        ]
+      },
+      "incluir": [
+        "red plus|red pro|ironwolf|n300|exos|ultrastar|hgst|toshiba mg|mg0[0-9]",
+        "[0-9]+ ?tb"
+      ],
+      "excluir": [
+        "externo",
+        "case",
+        "gaveta",
+        "dock",
+        "adaptador",
+        "nas com",
+        "storage",
+        "2,5|2\\.5\""
+      ],
+      "obs": "WD Red sem 'Plus' de 2–6 TB é SMR: fica de fora de propósito.",
+      "min_tb": 8
+    },
+    "cooler": {
+      "nome": "Cooler a ar torre compatível com LGA 2011-3",
+      "unidade": "cooler",
+      "buscas": {
+        "shopee": [
+          "cooler x99 lga 2011",
+          "cooler processador lga 2011-3 torre"
+        ],
+        "aliexpress": [
+          "cpu cooler lga 2011 x99 6 heatpipes"
+        ],
+        "kabum": [
+          "cooler-processador"
+        ],
+        "mercadolivre": [
+          "cooler processador lga 2011",
+          "air cooler processador torre",
+          "cooler processador 4 heatpipes",
+          "cooler processador 6 heatpipes"
+        ]
+      },
+      "incluir": [
+        "cooler|dissipador|heatsink|air cooler",
+        "2011|x99|2066",
+        "[4-9] ?(heat ?pipes?|tubos|hp\\b)|[4-9] heat|[4-9]hp na descricao"
+      ],
+      "excluir": [
+        "water",
+        "aio",
+        "liquido",
+        "ventoinha avulsa",
+        "pasta termica",
+        "suporte apenas",
+        "bracket",
+        "kit placa",
+        "processador xeon",
+        "1u",
+        "2u",
+        "servidor dell",
+        "hp proliant",
+        "\\d ?/ ?\\d ?(tubos|heat)"
+      ],
+      "obs": "Exige torre com 4+ heatpipes (folga para os 120 W do 2680 v4). Na KaBuM e no Mercado Livre o soquete e os heatpipes vêm da descrição do produto.",
+      "socket_na_descricao": true
+    }
+  },
+  "ignorar_varias_capacidades": [
+    "ram",
+    "ssd",
+    "hdd"
+  ],
+  "mercadolivre": {
+    "_doc": "API oficial: busca no catálogo (products/search) + ofertas de cada produto (products/{id}/items). A busca geral do site (/sites/MLB/search) é 403 mesmo com token.",
+    "produtos_por_busca": 20,
+    "pausa_s": 0.4
+  }
+}

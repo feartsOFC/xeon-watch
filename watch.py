@@ -1,0 +1,687 @@
+#!/usr/bin/env python3
+"""xeon-watch — observa preços das peças do servidor Xeon (CT202).
+
+Lojas: Mercado Livre (API oficial com OAuth: catálogo + ofertas por produto), Shopee e AliExpress pelas APIs de afiliado já configuradas na plataforma
+(só leitura, via `docker compose run` das imagens dos coletores, sem gravar no
+banco dela) e KaBuM pela página pública de busca. Mercado Livre: pendente (exige
+geral /sites/MLB/search segue 403 mesmo com token).
+
+Uso:
+  watch.py coletar [--resumo] [--sem-discord]   coleta, grava no SQLite, avisa quedas
+  watch.py relatorio [--discord]                mostra o melhor de cada categoria
+"""
+import json, os, re, sqlite3, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timedelta, timezone
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CFG = json.load(open(os.path.join(BASE, "config.json"), encoding="utf-8"))
+DB = os.path.join(BASE, "data", "precos.db")
+PLAT = "/opt/affiliate-platform"
+TZ = timezone(timedelta(hours=-3))
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+
+
+def log(msg):
+    print(f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S} {msg}", flush=True)
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", s)
+
+
+def brl(v):
+    return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# ---------------------------------------------------------------- coleta
+def rodar_api(servico, script, queries):
+    if not queries:
+        return []
+    cmd = ["docker", "compose", "run", "--rm", "--no-deps", "-T",
+           "-e", "XW_QUERIES=" + json.dumps(queries, ensure_ascii=False),
+           "-v", f"{BASE}/{script}:/app/{script}:ro", servico, script]
+    p = subprocess.run(cmd, cwd=PLAT, capture_output=True, text=True, timeout=1800)
+    for linha in p.stderr.splitlines():
+        if "[" in linha and "erro" in linha:
+            log(linha.strip())
+    if p.returncode != 0:
+        log(f"[{servico}] saiu com código {p.returncode}: {p.stderr.strip()[-300:]}")
+    out = []
+    for linha in p.stdout.splitlines():
+        if linha.startswith("{"):
+            try:
+                out.append(json.loads(linha))
+            except json.JSONDecodeError:
+                pass
+    return out
+
+
+def marcas_descricao(texto):
+    """Marca no título o que só aparece na descrição: soquete 2011 e número de heatpipes."""
+    desc = norm(re.sub(r"<[^>]+>", " ", texto or ""))
+    m = ""
+    if "2011" in desc:
+        m += " [2011 na descricao]"
+    hp = re.search(r"\b(\d{1,2})\s*(?:x\s*)?(?:heat\s*-?\s*pipes?|tubos de calor|tubos de cobre)", desc)
+    if hp:
+        m += f" [{hp.group(1)}hp na descricao]"
+    return m
+
+
+def kabum(slug, socket_desc):
+    url = f"https://www.kabum.com.br/busca/{slug}?page_size=100"
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pt-BR"})
+    html = urllib.request.urlopen(req, timeout=40).read().decode("utf-8", "ignore")
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    data = json.loads(m.group(1))["props"]["pageProps"]["data"]
+    if isinstance(data, str):
+        data = json.loads(data)
+    itens = (data.get("catalogServer") or {}).get("data") or []
+    out = []
+    for i in itens:
+        if not i.get("available"):
+            continue
+        preco = float(i.get("priceWithDiscount") or i.get("price") or 0)
+        titulo = i.get("name") or ""
+        if socket_desc:
+            titulo += marcas_descricao(i.get("description"))
+        out.append({"loja": "kabum", "busca": slug, "id": str(i["code"]), "titulo": titulo,
+                    "preco": preco, "preco_max": None,
+                    "url": f"https://www.kabum.com.br/produto/{i['code']}/{i.get('friendlyName','')}",
+                    "vendas": int(i.get("ratingCount") or 0), "nota": i.get("averageRating"),
+                    "vendedor": i.get("sellerName") or "KaBuM!",
+                    "imagem": i.get("thumbnail") or i.get("image") or ""})
+    return out
+
+
+# ---------------------------------------------------------------- mercado livre
+ML_API = "https://api.mercadolibre.com"
+
+
+# Token do ML: cofre compartilhado com a plataforma de afiliados (/opt/mercadolivre-auth,
+# trava de arquivo; o refresh_token é de uso único). Módulo único em
+# /opt/affiliate-platform/integrations/mercadolivre/mlauth.py.
+sys.path.insert(0, "/opt/affiliate-platform/integrations/mercadolivre")
+import mlauth  # noqa: E402
+
+
+def ml_token():
+    return mlauth.access_token()
+
+
+def _ml_get(caminho, token):
+    return mlauth.get(caminho, token)
+
+
+def mercadolivre(queries, com_descricao=()):
+    if not queries or not os.path.exists("/opt/mercadolivre-auth/ml-token.json"):
+        return []
+    cfg = CFG.get("mercadolivre", {})
+    pausa, limite = cfg.get("pausa_s", 0.4), cfg.get("produtos_por_busca", 20)
+    try:
+        token = ml_token()
+    except Exception as e:
+        log(f"[mercadolivre] erro: não renovou o token ({e}); pulando. Pode ser preciso autorizar o app de novo.")
+        return []
+    out, vistos = [], set()
+    for q in queries:
+        try:
+            r = _ml_get(f"/products/search?status=active&site_id=MLB&limit={limite}&q=" +
+                        urllib.parse.quote(q), token)
+        except Exception as e:
+            log(f"[mercadolivre] erro na busca '{q}': {e}")
+            continue
+        for prod in r.get("results", []):
+            pid = prod["id"]
+            time.sleep(pausa)
+            try:
+                ofs = _ml_get(f"/products/{pid}/items", token).get("results", [])
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    log(f"[mercadolivre] erro nas ofertas de {pid}: HTTP {e.code}")
+                continue
+            except Exception as e:
+                log(f"[mercadolivre] erro nas ofertas de {pid}: {e}")
+                continue
+            marcas = ""
+            if q in com_descricao:
+                try:
+                    det = _ml_get(f"/products/{pid}", token)
+                    marcas = marcas_descricao((det.get("short_description") or {}).get("content"))
+                except Exception as e:
+                    log(f"[mercadolivre] sem descrição de {pid}: {e}")
+            fotos = prod.get("pictures") or []
+            imagem = fotos[0].get("url", "") if fotos else ""
+            for it in ofs:
+                iid = it.get("item_id")
+                if not iid or not it.get("price"):
+                    continue
+                titulo = prod.get("name", "") + marcas
+                if it.get("condition") == "used":
+                    titulo += " (usado)"
+                frete = (it.get("shipping") or {}).get("free_shipping")
+                out.append({"loja": "mercadolivre", "busca": q, "id": iid, "titulo": titulo,
+                            "preco": float(it["price"]), "preco_max": None,
+                            "url": f"https://produto.mercadolivre.com.br/{iid[:3]}-{iid[3:]}",
+                            "vendas": 0, "nota": None,
+                            "vendedor": ("frete grátis · " if frete else "") + f"vendedor {it.get('seller_id')}",
+                            "imagem": imagem})
+        time.sleep(pausa)
+    log(f"[mercadolivre] {len(out)} ofertas")
+    return out
+
+
+def dolar():
+    try:
+        req = urllib.request.Request("https://economia.awesomeapi.com.br/json/last/USD-BRL",
+                                     headers={"User-Agent": "xeon-watch"})
+        return float(json.load(urllib.request.urlopen(req, timeout=15))["USDBRL"]["bid"])
+    except Exception as e:
+        log(f"dólar indisponível ({e}); usando reserva do config")
+        return CFG["importacao"]["usd_brl_reserva"]
+
+
+def custo_importado(preco, usd):
+    """Estimativa Remessa Conforme: II sobre o valor, ICMS 'por dentro'."""
+    imp = CFG["importacao"]
+    v_usd = preco / usd
+    if v_usd <= 50:
+        ii = preco * imp["ii_ate_50_usd"]
+    else:
+        ii = max(0.0, preco * imp["ii_acima_50_usd"] - imp["deducao_usd_acima_50"] * usd)
+    return (preco + ii) / (1 - imp["icms"])
+
+
+# ---------------------------------------------------------------- classificação
+def capacidade_ram(t):
+    m = re.search(r"(\d+)\s*x\s*(\d+)\s*gb", t) or re.search(r"(\d+)\s*pcs?\s*x?\s*(\d+)\s*gb", t)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        return a * b if b in (8, 16, 32, 64) else None
+    m = re.search(r"\b(8|16|32|64)\s*gb\b", t)
+    if not m:
+        return None
+    gb = int(m.group(1))
+    k = re.search(r"kit (?:com |de )?(\d) (?:pentes|modulos|unidades|pecas)", t)
+    return gb * int(k.group(1)) if k else gb
+
+
+def capacidade_hd(t):
+    m = re.search(r"\b(\d{1,2})\s*tb\b", t)
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 30 else None
+
+
+def classificar(cat_id, cat, item, usd):
+    t = norm(item["titulo"])
+    if not all(re.search(p, t) for p in cat["incluir"]):
+        return None
+    if any(re.search(p, t) for p in cat.get("excluir", [])):
+        return None
+    if item["preco"] <= 0:
+        return None
+    if cat_id in CFG.get("ignorar_varias_capacidades", []):
+        caps = set(re.findall(r"\b(\d{1,4})\s*(gb|tb)\b", t))
+        if cat_id == "hdd":
+            caps = {c for c in caps if c[1] == "tb"}
+        if cat_id == "ram":
+            caps = {c for c in caps if c[0] in ("4", "8", "16", "32", "64")}
+            if re.search(r"\d\s*x\s*\d+\s*gb", t):
+                caps = set()
+        if cat_id == "ssd":
+            caps = {c for c in caps if c[1] == "tb" or int(c[0]) >= 60}
+        if len(caps) > 1:
+            return None
+    flags = []
+    if item["loja"] == "aliexpress":
+        flags.append("importado")
+        flags.append("variacao_mais_barata")
+        efetivo = custo_importado(item["preco"], usd)
+    else:
+        efetivo = item["preco"]
+        if item.get("preco_max") and item["preco_max"] > item["preco"] * 1.02:
+            flags.append("faixa_de_precos")
+    if any(w in t for w in ("usado", "usada", "recondicionado", "refurbished", "seminovo", "saude", "pouco uso", "vitrine")):
+        flags.append("usado")
+    valor_un, detalhe = efetivo, ""
+    if cat["unidade"] == "por_gb":
+        gb = capacidade_ram(t)
+        if not gb:
+            return None
+        valor_un = efetivo / gb * cat.get("alvo_gb", 64)
+        detalhe = f"{gb} GB"
+    elif cat["unidade"] == "por_tb":
+        tb = capacidade_hd(t)
+        if not tb or tb < cat.get("min_tb", 0):
+            return None
+        valor_un = efetivo / tb
+        detalhe = f"{tb} TB"
+    return dict(item, cat=cat_id, efetivo=round(efetivo, 2), valor_un=round(valor_un, 2),
+                detalhe=detalhe, flags=",".join(flags))
+
+
+def confiavel(o):
+    """Entra no ranking 'Brasil': nacional, preço sem ambiguidade de variação."""
+    return "importado" not in o["flags"] and "faixa_de_precos" not in o["flags"]
+
+
+# ---------------------------------------------------------------- banco
+def abrir_db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    con = sqlite3.connect(DB)
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS execucoes(id INTEGER PRIMARY KEY, inicio TEXT, fim TEXT,
+        brutos INTEGER, validos INTEGER, obs TEXT);
+    CREATE TABLE IF NOT EXISTS ofertas(exec_id INTEGER, ts TEXT, cat TEXT, loja TEXT, item_id TEXT,
+        titulo TEXT, preco REAL, preco_max REAL, efetivo REAL, valor_un REAL, detalhe TEXT,
+        flags TEXT, vendas INTEGER, nota TEXT, vendedor TEXT, url TEXT);
+    CREATE INDEX IF NOT EXISTS ix_ofertas_cat ON ofertas(cat, exec_id);
+    CREATE INDEX IF NOT EXISTS ix_ofertas_item ON ofertas(loja, item_id);
+    CREATE TABLE IF NOT EXISTS minimos(cat TEXT PRIMARY KEY, valor_un REAL, ts TEXT, loja TEXT,
+        item_id TEXT, titulo TEXT);
+    """)
+    cols = [r[1] for r in con.execute("PRAGMA table_info(ofertas)")]
+    if "imagem" not in cols:
+        con.execute("ALTER TABLE ofertas ADD COLUMN imagem TEXT")
+    return con
+
+
+def melhores(con, exec_id, cat, n=3, so_br=True):
+    q = "SELECT * FROM ofertas WHERE exec_id=? AND cat=?"
+    if so_br:
+        q += " AND flags NOT LIKE '%importado%' AND flags NOT LIKE '%faixa_de_precos%'"
+    else:
+        q += " AND flags LIKE '%importado%'"
+    con.row_factory = sqlite3.Row
+    return [dict(r) for r in con.execute(q + " ORDER BY valor_un LIMIT ?", (exec_id, cat, n))]
+
+
+# ---------------------------------------------------------------- discord
+def webhook():
+    f = os.path.join(BASE, "webhook.env")
+    if not os.path.exists(f):
+        return None
+    for linha in open(f):
+        if linha.startswith("XW_DISCORD_WEBHOOK="):
+            return linha.split("=", 1)[1].strip() or None
+    return None
+
+
+def discord(texto=None, embeds=None):
+    """Envia texto puro (partido em 1900) ou embeds (até 10 por mensagem, ≤ 6000 caracteres)."""
+    url = webhook()
+    if not url:
+        log("sem webhook configurado; mensagem não enviada")
+        return
+    payloads = []
+    if embeds:
+        lote, tam = [], 0
+        for e in embeds:
+            n = len(json.dumps(e, ensure_ascii=False))
+            if lote and (len(lote) == 10 or tam + n > 5500):
+                payloads.append({"embeds": lote})
+                lote, tam = [], 0
+            lote.append(e)
+            tam += n
+        if lote:
+            payloads.append({"embeds": lote})
+    elif texto:
+        payloads = [{"content": texto[i:i + 1900], "flags": 4} for i in range(0, len(texto), 1900)]
+    for pl in payloads:
+        pl.update({"username": "Xeon-watch", "allowed_mentions": {"parse": []}})
+        req = urllib.request.Request(url, data=json.dumps(pl).encode(),
+                                     headers={"Content-Type": "application/json", "User-Agent": "xeon-watch"})
+        try:
+            urllib.request.urlopen(req, timeout=20)
+        except urllib.error.HTTPError as e:
+            log(f"falha ao enviar ao Discord: HTTP {e.code} {e.read()[:300]!r}")
+        except Exception as e:
+            log(f"falha ao enviar ao Discord: {e}")
+        time.sleep(1)
+
+
+# ---------------------------------------------------------------- embeds
+COR_LOJA = {"shopee": 0xEE4D2D, "kabum": 0x0060B1, "aliexpress": 0xE62E04, "mercadolivre": 0xFFE600}
+NOME_LOJA = {"shopee": "Shopee", "kabum": "KaBuM!", "aliexpress": "AliExpress", "mercadolivre": "Mercado Livre"}
+COR_NEUTRA, COR_QUEDA, COR_CAPA = 0x4F545C, 0x2ECC71, 0x5865F2
+ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "ssd": "⚡", "hdd": "💽", "cooler": "❄️"}
+AVULSAS = ("placa", "cpu", "ram", "ssd", "cooler")
+PECAS_TOTAL = AVULSAS + ("hdd",)
+ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "ssd": "SSD", "cooler": "cooler", "hdd": "HD"}
+
+
+def total_servidor(con, exec_id):
+    """Servidor completo (placa+CPU+64 GB+SSD+cooler+HD): melhor do Brasil; sem oferta BR, usa o importado estimado."""
+    soma, partes, faltam, importados = 0.0, [], [], []
+    for cid in PECAS_TOTAL:
+        un = CFG["categorias"][cid]["unidade"]
+        o = (melhores(con, exec_id, cid, 1, True) or [None])[0]
+        marca = ""
+        if not o:
+            o = (melhores(con, exec_id, cid, 1, False) or [None])[0]
+            marca = "✈️"
+            if o:
+                importados.append(ROTULO[cid])
+        if not o:
+            faltam.append(ROTULO[cid])
+            continue
+        v = valor_compra(o, un)
+        soma += v
+        partes.append(f"{ROTULO[cid]} {marca}{brl(v)}")
+    return soma, partes, faltam, importados
+
+
+def corta(t, n):
+    t = (t or "").strip()
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def avisos(o):
+    a = []
+    if "usado" in o["flags"]:
+        a.append("♻️ usado")
+    if "importado" in o["flags"]:
+        a.append(f"✈️ anúncio {brl(o['preco'])} + impostos estimados")
+    if "variacao_mais_barata" in o["flags"]:
+        a.append("⚠️ preço da variação mais barata — conferir")
+    return a
+
+
+def valor_compra(o, unidade):
+    """Quanto se paga de fato: o HD inteiro (não o R$/TB) ou o conjunto de 64 GB de RAM."""
+    return o["efetivo"] if unidade == "por_tb" else o["valor_un"]
+
+
+def preco_txt(o, unidade, negrito=True):
+    """Preço de compra em destaque; R$/TB ou a conta dos pentes só como detalhe."""
+    b = "**" if negrito else ""
+    if unidade == "por_tb":
+        return f"{b}{brl(o['efetivo'])}{b} · {o['detalhe']} ({brl(o['valor_un'])}/TB)"
+    if unidade == "por_gb" and o["detalhe"]:
+        gb = int(o["detalhe"].split()[0])
+        n = 64 // gb if gb and 64 % gb == 0 else 0
+        conta = f"{n}× {brl(o['efetivo'])} de {o['detalhe']}" if n > 1 else f"{brl(o['efetivo'])} · {o['detalhe']}"
+        return f"{b}{brl(o['valor_un'])}{b} p/ 64 GB ({conta})"
+    return f"{b}{brl(valor_compra(o, unidade))}{b}"
+
+
+def campo_preco(o, unidade):
+    return preco_txt(o, unidade).replace(" (", "\n(", 1)
+
+
+def menor_visto(con, cid, unidade):
+    """Menor já visto (o ranking do HD é por R$/TB); para HD mostra também o preço do HD daquele dia."""
+    m = con.execute("SELECT valor_un, ts, item_id FROM minimos WHERE cat=?", (cid,)).fetchone()
+    if not m:
+        return None, None
+    data = f"{m[1][8:10]}/{m[1][5:7]}"
+    if unidade == "por_tb":
+        o = con.execute("SELECT efetivo, detalhe FROM ofertas WHERE cat=? AND ts=? AND item_id=? LIMIT 1",
+                        (cid, m[1], m[2])).fetchone()
+        if o:
+            return f"{brl(o[0])} · {o[1]} ({brl(m[0])}/TB)", data
+        return f"{brl(m[0])}/TB", data
+    u = UNID.get(unidade, "")
+    return brl(m[0]) + (f" {u}" if u else ""), data
+
+
+def embed_categoria(con, exec_id, cid, cat):
+    u = UNID.get(cat["unidade"], "")
+    br = melhores(con, exec_id, cid, 3, True)
+    imp = melhores(con, exec_id, cid, 1, False)
+    m = menor_visto(con, cid, cat["unidade"])
+    e = {"title": corta(f"{ICONE.get(cid, '•')} {cat['nome']}", 250), "fields": []}
+    if br:
+        b = br[0]
+        e["url"] = b["url"]
+        e["color"] = COR_LOJA.get(b["loja"], COR_NEUTRA)
+        e["description"] = f"[{corta(b['titulo'], 150)}]({b['url']})"
+        if b.get("imagem"):
+            e["thumbnail"] = {"url": b["imagem"]}
+        e["fields"] += [
+            {"name": "🇧🇷 Melhor preço", "value": campo_preco(b, cat["unidade"]), "inline": True},
+            {"name": "Loja", "value": f"{NOME_LOJA.get(b['loja'], b['loja'])}\n{corta(b['vendedor'], 40)}", "inline": True},
+            {"name": "Vendas", "value": str(b["vendas"]), "inline": True},
+        ]
+        av = avisos(b)
+        if av:
+            e["fields"].append({"name": "Atenção", "value": "\n".join(av), "inline": False})
+        if len(br) > 1:
+            outros = "\n".join(f"{preco_txt(o, cat['unidade'], False)} · {NOME_LOJA.get(o['loja'], o['loja'])} · "
+                               f"[{corta(o['titulo'], 55)}]({o['url']})" for o in br[1:])
+            e["fields"].append({"name": "Também no Brasil", "value": corta(outros, 1000), "inline": False})
+    else:
+        e["color"] = COR_NEUTRA
+        e["description"] = "Nada confiável no Brasil nesta coleta."
+    if imp:
+        i = imp[0]
+        e["fields"].append({"name": "✈️ Importado (estimado c/ impostos)",
+                            "value": preco_txt(i, cat["unidade"], False) +
+                                     f" · [{corta(i['titulo'], 60)}]({i['url']})\n⚠️ variação mais barata — conferir",
+                            "inline": False})
+    if m[0]:
+        e["footer"] = {"text": f"Menor já visto no Brasil: {m[0]} em {m[1]}"}
+    return e
+
+
+def _md(t):
+    """Texto seguro dentro de [..](..) no Discord."""
+    return (t or "").replace("[", "(").replace("]", ")").replace("*", "").replace("_", " ").replace("`", "'")
+
+
+def _bloco_categoria(con, exec_id, cid, cat, curto=False):
+    br = melhores(con, exec_id, cid, 3, True)
+    imp = melhores(con, exec_id, cid, 1, False)
+    m = menor_visto(con, cid, cat["unidade"])
+    nome = cat["nome"].split(" (")[0]
+    linhas = [f"**{ICONE.get(cid, '•')} {nome}**"]
+    if br:
+        b = br[0]
+        tags = " ♻️ usado" if "usado" in b["flags"] else ""
+        n = 40 if curto else 60
+        linhas.append(f"🇧🇷 {preco_txt(b, cat['unidade'])} · {NOME_LOJA.get(b['loja'], b['loja'])}{tags}\n"
+                      f"└ [{_md(corta(b['titulo'], n))}]({b['url']})")
+        tb = (lambda o: f" {o['detalhe']}" if cat["unidade"] == "por_tb" else "")
+        alt = [f"[{brl(valor_compra(o, cat['unidade']))}{tb(o)} {NOME_LOJA.get(o['loja'], o['loja'])}]({o['url']})" for o in br[1:]]
+        if imp:
+            alt.append(f"✈️ [{brl(valor_compra(imp[0], cat['unidade']))} est.]({imp[0]['url']})")
+        if alt and not curto:
+            linhas.append("└ outras: " + " · ".join(alt))
+    else:
+        linhas.append("🇧🇷 nada confiável nesta coleta" +
+                      (f" · ✈️ [{brl(valor_compra(imp[0], cat['unidade']))} est.]({imp[0]['url']})" if imp else ""))
+    if m[0]:
+        linhas.append(f"└ menor já visto: {m[0]} ({m[1]})")
+    return "\n".join(linhas)
+
+
+def embeds_resumo(con, exec_id):
+    """Uma mensagem só: um embed com todas as peças e os links clicáveis."""
+    ex = con.execute("SELECT inicio, brutos, validos, obs FROM execucoes WHERE id=?", (exec_id,)).fetchone()
+    soma, partes, faltam, importados = total_servidor(con, exec_id)
+    topo = (f"## {brl(soma)}\nServidor completo, sem frete: " + " + ".join(partes)
+            + (f"\n✈️ Sem oferta confiável no Brasil, entrou o importado estimado: {', '.join(importados)}" if importados else "")
+            + (f"\n⚠️ **Faltou na soma:** {', '.join(faltam)}" if faltam else ""))
+    for curto in (False, True):
+        blocos = [_bloco_categoria(con, exec_id, cid, cat, curto) for cid, cat in CFG["categorias"].items()]
+        desc = topo + "\n\n" + "\n\n".join(blocos)
+        if len(desc) <= 4000:
+            break
+    usd = (ex[3] or "").replace("usd=", "")
+    return [{
+        "title": "🖥️ Servidor Xeon — resumo de preços",
+        "color": COR_CAPA,
+        "description": corta(desc, 4096),
+        "fields": [
+            {"name": "Coleta", "value": f"#{exec_id}", "inline": True},
+            {"name": "Anúncios", "value": f"{ex[2]} válidos de {ex[1]}", "inline": True},
+            {"name": "Dólar", "value": f"R$ {float(usd):.2f}".replace(".", ",") if usd else "—", "inline": True},
+        ],
+        "footer": {"text": "🇧🇷 melhor no Brasil · ✈️ importado com impostos estimados · preços sem frete"},
+        "timestamp": ex[0],
+    }]
+
+
+def embed_queda(cid, cat, b, antes, exec_id):
+    u = UNID.get(cat["unidade"], "")
+    queda = (1 - b["valor_un"] / antes) * 100
+    e = {"title": corta(f"📉 Novo menor preço — {cat['nome']}", 250), "url": b["url"], "color": COR_QUEDA,
+         "description": f"[{corta(b['titulo'], 200)}]({b['url']})",
+         "fields": [
+             {"name": "Agora", "value": campo_preco(b, cat["unidade"]), "inline": True},
+             {"name": "Antes", "value": f"{brl(antes)}" + ("/TB" if cat["unidade"] == "por_tb" else (f" {u}" if u else "")), "inline": True},
+             {"name": "Queda", "value": f"**−{queda:.1f}%**".replace(".", ","), "inline": True},
+             {"name": "Loja", "value": f"{NOME_LOJA.get(b['loja'], b['loja'])} · {corta(b['vendedor'], 40)}", "inline": True},
+             {"name": "Vendas", "value": str(b["vendas"]), "inline": True},
+         ],
+         "footer": {"text": f"xeon-watch · coleta #{exec_id}"},
+         "timestamp": datetime.now(TZ).isoformat(timespec="seconds")}
+    if b.get("imagem"):
+        e["thumbnail"] = {"url": b["imagem"]}
+    av = avisos(b)
+    if av:
+        e["fields"].append({"name": "Atenção", "value": "\n".join(av), "inline": False})
+    return e
+
+
+def linha_oferta(o):
+    extra = f" · {o['detalhe']}" if o["detalhe"] else ""
+    flags = []
+    if "usado" in o["flags"]:
+        flags.append("usado")
+    if "importado" in o["flags"]:
+        flags.append(f"importado: {brl(o['preco'])} + impostos estimados")
+    if "variacao_mais_barata" in o["flags"]:
+        flags.append("conferir variação")
+    f = f" ({'; '.join(flags)})" if flags else ""
+    return f"{brl(o['efetivo'])}{extra} · {o['loja']} · {o['vendas']} vend.{f}\n  {o['titulo'][:90]}\n  <{o['url']}>"
+
+
+UNID = {"por_gb": "p/ 64 GB", "por_tb": "por TB"}
+
+
+def montar_resumo(con, exec_id):
+    linhas = [f"**Xeon-watch — {datetime.now(TZ):%d/%m %H:%M}** (Brasil primeiro; importados só como referência)"]
+    soma, faltam = 0.0, []
+    for cid, cat in CFG["categorias"].items():
+        br = melhores(con, exec_id, cid, 2, True)
+        imp = melhores(con, exec_id, cid, 1, False)
+        linhas.append(f"\n__{cat['nome']}__")
+        if br:
+            b = br[0]
+            linhas.append(f"🇧🇷 {preco_txt(b, cat['unidade'], False)} — " + linha_oferta(b))
+            if cid in AVULSAS:
+                soma += valor_compra(b, cat["unidade"])
+        else:
+            linhas.append("🇧🇷 nada confiável nesta coleta")
+            if cid in AVULSAS:
+                faltam.append(cid)
+        if imp:
+            i = imp[0]
+            linhas.append(f"✈️ {preco_txt(i, cat['unidade'], False)} (estimado c/ impostos) — " + linha_oferta(i))
+        m = menor_visto(con, cid, cat["unidade"])
+        if m[0]:
+            linhas.append(f"menor já visto 🇧🇷: {m[0]} em {m[1]}")
+    soma, partes, faltam, importados = total_servidor(con, exec_id)
+    falta = f" — FALTOU: {', '.join(faltam)}" if faltam else ""
+    imp = f" (✈️ importado estimado: {', '.join(importados)})" if importados else ""
+    linhas.append(f"\n**Servidor completo: {brl(soma)}** (sem frete) = " + " + ".join(partes) + imp + falta)
+    return "\n".join(linhas)
+
+
+# ---------------------------------------------------------------- comandos
+def coletar(resumo, enviar):
+    inicio = datetime.now(TZ).isoformat(timespec="seconds")
+    usd = dolar()
+    buscas = {"shopee": {}, "aliexpress": {}, "kabum": {}, "mercadolivre": {}}
+    for cid, cat in CFG["categorias"].items():
+        for loja, qs in cat["buscas"].items():
+            for q in qs:
+                buscas[loja].setdefault(q, []).append(cid)
+
+    brutos = []
+    brutos += rodar_api("shopee_collector", "fetch_shopee.py", list(buscas["shopee"]))
+    brutos += rodar_api("aliexpress_collector", "fetch_ali.py", list(buscas["aliexpress"]))
+    desc_ml = {q for q, cs in buscas["mercadolivre"].items()
+               if any(CFG["categorias"][c].get("socket_na_descricao") for c in cs)}
+    brutos += mercadolivre(list(buscas["mercadolivre"]), desc_ml)
+    for slug in buscas["kabum"]:
+        sock = any(CFG["categorias"][c].get("socket_na_descricao") for c in buscas["kabum"][slug])
+        try:
+            brutos += kabum(slug, sock)
+        except Exception as e:
+            log(f"[kabum] erro em '{slug}': {e}")
+        time.sleep(4)
+
+    ofertas, vistos = [], set()
+    for it in brutos:
+        for cid in buscas[it["loja"]].get(it["busca"], []):
+            chave = (cid, it["loja"], it["id"])
+            if chave in vistos:
+                continue
+            o = classificar(cid, CFG["categorias"][cid], it, usd)
+            if o:
+                vistos.add(chave)
+                ofertas.append(o)
+
+    con = abrir_db()
+    cur = con.execute("INSERT INTO execucoes(inicio, brutos, validos, obs) VALUES (?,?,?,?)",
+                      (inicio, len(brutos), len(ofertas), f"usd={usd:.4f}"))
+    eid = cur.lastrowid
+    con.executemany("""INSERT INTO ofertas(exec_id, ts, cat, loja, item_id, titulo, preco, preco_max,
+        efetivo, valor_un, detalhe, flags, vendas, nota, vendedor, url, imagem)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", [
+        (eid, inicio, o["cat"], o["loja"], o["id"], o["titulo"], o["preco"], o.get("preco_max"),
+         o["efetivo"], o["valor_un"], o["detalhe"], o["flags"], o["vendas"], str(o.get("nota")),
+         o["vendedor"], o["url"], o.get("imagem") or "") for o in ofertas])
+
+    alertas = []
+    for cid, cat in CFG["categorias"].items():
+        br = melhores(con, eid, cid, 1, True)
+        if not br:
+            continue
+        b = br[0]
+        ant = con.execute("SELECT valor_un FROM minimos WHERE cat=?", (cid,)).fetchone()
+        if ant is None or b["valor_un"] < ant[0]:
+            con.execute("INSERT OR REPLACE INTO minimos VALUES (?,?,?,?,?,?)",
+                        (cid, b["valor_un"], inicio, b["loja"], b["item_id"], b["titulo"]))
+        if ant is not None and b["valor_un"] < ant[0] * (1 - CFG["alerta_queda_minima"]):
+            alertas.append(embed_queda(cid, cat, b, ant[0], eid))
+    con.execute("UPDATE execucoes SET fim=? WHERE id=?", (datetime.now(TZ).isoformat(timespec="seconds"), eid))
+    con.commit()
+
+    por_cat = {}
+    for o in ofertas:
+        por_cat[o["cat"]] = por_cat.get(o["cat"], 0) + 1
+    log(f"execução {eid}: {len(brutos)} brutos, {len(ofertas)} válidos {por_cat}, dólar {usd:.2f}")
+    if alertas:
+        log(f"{len(alertas)} queda(s) de preço")
+        if enviar:
+            discord(embeds=alertas)
+    if resumo:
+        print(montar_resumo(con, eid))
+        if enviar:
+            discord(embeds=embeds_resumo(con, eid))
+    return 0 if ofertas else 1
+
+
+def relatorio(enviar):
+    con = abrir_db()
+    r = con.execute("SELECT max(id) FROM execucoes").fetchone()
+    if not r or not r[0]:
+        print("sem coletas ainda")
+        return 1
+    print(montar_resumo(con, r[0]))
+    if enviar:
+        discord(embeds=embeds_resumo(con, r[0]))
+    return 0
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] not in ("coletar", "relatorio"):
+        print(__doc__)
+        sys.exit(2)
+    if a[0] == "coletar":
+        sys.exit(coletar("--resumo" in a, "--sem-discord" not in a))
+    sys.exit(relatorio("--discord" in a))
