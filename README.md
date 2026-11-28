@@ -8,7 +8,7 @@ cooler) em lojas brasileiras. Grava tudo num SQLite e avisa no Discord quando al
 - **Regras por categoria** em `config.json`: buscas por loja, regex de título obrigatório/proibido, faixa de preço.
   HD é comparado por **R$/TB**; anúncios com várias capacidades no mesmo título são ignorados.
 - **AliExpress com imposto estimado** (Remessa Conforme: II 20%/60% + ICMS 20%), porque a API vem sem imposto.
-- **Discord**: aviso de queda ≥ 3% e resumo diário em embeds (melhor de cada categoria e o total do servidor sem e com o HD, um embaixo do outro).
+- **Discord**: aviso de queda ≥ 3% e resumo diário em embeds (melhor de cada categoria e o total do servidor sem HD, com o HD mais barato e com o HD de melhor R$/TB; HD de 4 TB+ CMR SATA, com a opção mais barata de cada tamanho).
 
 ## Uso
 

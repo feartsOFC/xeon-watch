@@ -215,7 +215,7 @@
       "obs": "Só linhas com cache DRAM de marcas conhecidas (lista no 3º 'incluir'): Samsung 970 EVO Plus/870 EVO/980 PRO/PM9A1/PM883/PM893, Kingston KC3000/KC600/Fury Renegade/DC600M, Crucial MX500/T500/P5 Plus, WD Red SN700/SA500/SN850, SK hynix P41/P31, Seagate FireCuda 530/IronWolf 525, Intel S4510, Micron 5300/5400. Linhas sem DRAM (NV1-3, A400, SN770, SN580, P3, BX500, 980, 990 EVO, QVO) ficam de fora. AliExpress: Samsung barato tem risco de falsificação (ou OEM PM9A1 sem garantia)."
     },
     "hdd": {
-      "nome": "HD para servidor/NAS (CMR, 24x7, 8 TB+)",
+      "nome": "HD para servidor/NAS (CMR, 24x7, 4 TB+)",
       "unidade": "por_tb",
       "buscas": {
         "shopee": [
@@ -226,7 +226,10 @@
           "hd wd ultrastar",
           "hd 16tb exos",
           "hd 18tb",
-          "hd 20tb nas"
+          "hd 20tb nas",
+          "hd 4tb wd red plus",
+          "hd 6tb ironwolf",
+          "hd 4tb nas"
         ],
         "aliexpress": [
           "seagate exos hdd",
@@ -243,7 +246,9 @@
           "hd seagate ironwolf",
           "hd seagate exos",
           "hd toshiba n300",
-          "hd wd ultrastar"
+          "hd wd ultrastar",
+          "hd 4tb nas",
+          "hd 6tb nas"
         ]
       },
       "incluir": [
@@ -258,10 +263,11 @@
         "adaptador",
         "nas com",
         "storage",
-        "2,5|2\\.5\""
+        "2,5|2\\.5\"",
+        "\\bsas\\b"
       ],
-      "obs": "WD Red sem 'Plus' de 2–6 TB é SMR: fica de fora de propósito.",
-      "min_tb": 8
+      "obs": "WD Red sem 'Plus' de 2–6 TB é SMR: fica de fora de propósito. 4–6 TB entram desde 28/11 para ter opções mais baratas. SAS fica de fora (a MR9A só tem SATA).",
+      "min_tb": 4
     },
     "cooler": {
       "nome": "Cooler a ar torre compatível com LGA 2011-3",

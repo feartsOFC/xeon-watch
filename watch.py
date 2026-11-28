@@ -368,18 +368,33 @@ def total_servidor(con, exec_id):
         v = valor_compra(o, un)
         soma += v
         if cid == "hdd":
-            hd = v
+            hd = o
         partes.append(f"{ROTULO[cid]} {marca}{brl(v)}")
     return soma, partes, faltam, importados, hd
 
 
-def linhas_total(soma, hd):
+def hd_por_tamanho(con, exec_id):
+    """HD mais barato de cada capacidade no Brasil (opções para baratear; o ranking principal segue por R$/TB)."""
+    por = {}
+    for o in melhores(con, exec_id, "hdd", 500, True):
+        tb = int(o["detalhe"].split()[0])
+        if tb not in por or o["efetivo"] < por[tb]["efetivo"]:
+            por[tb] = o
+    return [por[k] for k in sorted(por)]
+
+
+def linhas_total(soma, hd, barato=None):
     """Total sem e com o HD, um embaixo do outro (o HD é a peça mais cara e pode ficar para depois)."""
     if hd is None:
         return f"## 💻 Sem HD: {brl(soma)}\n💾 Com HD: — (sem oferta de HD nesta coleta)"
-    return (f"## 💻 Sem HD: {brl(soma - hd)}\n"
-            f"## 💾 Com HD: {brl(soma)}\n"
-            f"-# diferença: + {brl(hd)} do HD")
+    sem = soma - hd["efetivo"]
+    txt = f"## 💻 Sem HD: {brl(sem)}\n"
+    if barato and barato["efetivo"] < hd["efetivo"]:
+        txt += (f"## 💾 Com HD mais barato: {brl(sem + barato['efetivo'])}\n"
+                f"-# + {brl(barato['efetivo'])} do HD de {barato['detalhe']}\n")
+    txt += (f"## 🗄️ Com HD melhor R$/TB: {brl(soma)}\n"
+            f"-# + {brl(hd['efetivo'])} do HD de {hd['detalhe']}")
+    return txt
 
 
 def corta(t, n):
@@ -498,6 +513,11 @@ def _bloco_categoria(con, exec_id, cid, cat, curto=False):
             alt.append(f"✈️ [{brl(valor_compra(imp[0], cat['unidade']))} est.]({imp[0]['url']})")
         if alt and not curto:
             linhas.append("└ outras: " + " · ".join(alt))
+        if cid == "hdd":
+            tam = hd_por_tamanho(con, exec_id)
+            if len(tam) > 1:
+                linhas.append("└ por tamanho: " + " · ".join(
+                    f"[{o['detalhe']} {brl(o['efetivo'])}]({o['url']})" for o in tam[:8 if not curto else 5]))
     else:
         linhas.append("🇧🇷 nada confiável nesta coleta" +
                       (f" · ✈️ [{brl(valor_compra(imp[0], cat['unidade']))} est.]({imp[0]['url']})" if imp else ""))
@@ -510,7 +530,9 @@ def embeds_resumo(con, exec_id):
     """Uma mensagem só: um embed com todas as peças e os links clicáveis."""
     ex = con.execute("SELECT inicio, brutos, validos, obs FROM execucoes WHERE id=?", (exec_id,)).fetchone()
     soma, partes, faltam, importados, hd = total_servidor(con, exec_id)
-    topo = (linhas_total(soma, hd) + "\nPeças, sem frete: " + " + ".join(partes)
+    tam = hd_por_tamanho(con, exec_id)
+    barato = min(tam, key=lambda o: o["efetivo"]) if tam else None
+    topo = (linhas_total(soma, hd, barato) + "\nPeças, sem frete: " + " + ".join(partes)
             + (f"\n✈️ Sem oferta confiável no Brasil, entrou o importado estimado: {', '.join(importados)}" if importados else "")
             + (f"\n⚠️ **Faltou na soma:** {', '.join(faltam)}" if faltam else ""))
     for curto in (False, True):
@@ -596,7 +618,10 @@ def montar_resumo(con, exec_id):
     soma, partes, faltam, importados, hd = total_servidor(con, exec_id)
     falta = f" — FALTOU: {', '.join(faltam)}" if faltam else ""
     imp = f" (✈️ importado estimado: {', '.join(importados)})" if importados else ""
-    sem = f"**Sem HD: {brl(soma - hd)}** · " if hd is not None else ""
+    sem = f"**Sem HD: {brl(soma - hd['efetivo'])}** · " if hd is not None else ""
+    tam = hd_por_tamanho(con, exec_id)
+    if tam:
+        linhas.append("HD por tamanho 🇧🇷: " + " · ".join(f"{o['detalhe']} {brl(o['efetivo'])}" for o in tam))
     linhas.append(f"\n{sem}**Com HD: {brl(soma)}** (sem frete) = " + " + ".join(partes) + imp + falta)
     return "\n".join(linhas)
 
