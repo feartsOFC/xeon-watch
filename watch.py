@@ -352,7 +352,7 @@ ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "ssd": "SSD", "cooler"
 
 def total_servidor(con, exec_id):
     """Servidor completo (placa+CPU+64 GB+SSD+cooler+HD): melhor do Brasil; sem oferta BR, usa o importado estimado."""
-    soma, partes, faltam, importados = 0.0, [], [], []
+    soma, partes, faltam, importados, hd = 0.0, [], [], [], None
     for cid in PECAS_TOTAL:
         un = CFG["categorias"][cid]["unidade"]
         o = (melhores(con, exec_id, cid, 1, True) or [None])[0]
@@ -367,8 +367,19 @@ def total_servidor(con, exec_id):
             continue
         v = valor_compra(o, un)
         soma += v
+        if cid == "hdd":
+            hd = v
         partes.append(f"{ROTULO[cid]} {marca}{brl(v)}")
-    return soma, partes, faltam, importados
+    return soma, partes, faltam, importados, hd
+
+
+def linhas_total(soma, hd):
+    """Total sem e com o HD, um embaixo do outro (o HD é a peça mais cara e pode ficar para depois)."""
+    if hd is None:
+        return f"## 💻 Sem HD: {brl(soma)}\n💾 Com HD: — (sem oferta de HD nesta coleta)"
+    return (f"## 💻 Sem HD: {brl(soma - hd)}\n"
+            f"## 💾 Com HD: {brl(soma)}\n"
+            f"-# diferença: + {brl(hd)} do HD")
 
 
 def corta(t, n):
@@ -498,8 +509,8 @@ def _bloco_categoria(con, exec_id, cid, cat, curto=False):
 def embeds_resumo(con, exec_id):
     """Uma mensagem só: um embed com todas as peças e os links clicáveis."""
     ex = con.execute("SELECT inicio, brutos, validos, obs FROM execucoes WHERE id=?", (exec_id,)).fetchone()
-    soma, partes, faltam, importados = total_servidor(con, exec_id)
-    topo = (f"## {brl(soma)}\nServidor completo, sem frete: " + " + ".join(partes)
+    soma, partes, faltam, importados, hd = total_servidor(con, exec_id)
+    topo = (linhas_total(soma, hd) + "\nPeças, sem frete: " + " + ".join(partes)
             + (f"\n✈️ Sem oferta confiável no Brasil, entrou o importado estimado: {', '.join(importados)}" if importados else "")
             + (f"\n⚠️ **Faltou na soma:** {', '.join(faltam)}" if faltam else ""))
     for curto in (False, True):
@@ -582,10 +593,11 @@ def montar_resumo(con, exec_id):
         m = menor_visto(con, cid, cat["unidade"])
         if m[0]:
             linhas.append(f"menor já visto 🇧🇷: {m[0]} em {m[1]}")
-    soma, partes, faltam, importados = total_servidor(con, exec_id)
+    soma, partes, faltam, importados, hd = total_servidor(con, exec_id)
     falta = f" — FALTOU: {', '.join(faltam)}" if faltam else ""
     imp = f" (✈️ importado estimado: {', '.join(importados)})" if importados else ""
-    linhas.append(f"\n**Servidor completo: {brl(soma)}** (sem frete) = " + " + ".join(partes) + imp + falta)
+    sem = f"**Sem HD: {brl(soma - hd)}** · " if hd is not None else ""
+    linhas.append(f"\n{sem}**Com HD: {brl(soma)}** (sem frete) = " + " + ".join(partes) + imp + falta)
     return "\n".join(linhas)
 
 
