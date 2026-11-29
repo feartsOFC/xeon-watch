@@ -39,3 +39,5 @@ de compras do Discord. É o acompanhamento do plano de migração do host (iMac 
 
 ---
 Projetado e operado por feartsOFC. O Claude Code ajudou na investigação e na manutenção.
+
+Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
