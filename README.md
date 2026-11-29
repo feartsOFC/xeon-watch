@@ -21,13 +21,15 @@ python3 watch.py relatorio [--discord]   # melhor de cada categoria agora
 
 Cron (`extras/cron-xeon-watch`): 11h coleta, 22h coleta + resumo. Log com logrotate (`extras/logrotate-xeon-watch`).
 
+| `relatorio --discord` (real, 29/11, recortado) | Aviso de queda (ilustração) |
+|---|---|
+| ![Relatório no Discord](docs/img/relatorio.png) | ![Aviso de queda no Discord](docs/img/aviso-queda.png) |
+
 ## Hospedar
 
 Só precisa de Python 3 (biblioteca padrão). Passo a passo, como escolher as lojas e as peças:
 [docs/INSTALAR.md](docs/INSTALAR.md). Fora deste homelab o KaBuM! funciona direto; Shopee, AliExpress e Mercado
 Livre dependem de serviços daqui e são pulados com um aviso no log até você ligar os seus.
-
-![Exemplo do aviso no Discord](docs/img/aviso-queda.png)
 
 ## Neste homelab
 
