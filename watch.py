@@ -38,6 +38,9 @@ def brl(v):
 def rodar_api(servico, script, queries):
     if not queries:
         return []
+    if not os.path.isdir(PLAT):  # fora deste homelab: sem os coletores da plataforma, a loja é pulada
+        log(f"[{servico}] pulado: {PLAT} não existe (tire a loja do config.json para não ver este aviso)")
+        return []
     cmd = ["docker", "compose", "run", "--rm", "--no-deps", "-T",
            "-e", "XW_QUERIES=" + json.dumps(queries, ensure_ascii=False),
            "-v", f"{BASE}/{script}:/app/{script}:ro", servico, script]
@@ -103,7 +106,10 @@ ML_API = "https://api.mercadolibre.com"
 # trava de arquivo; o refresh_token é de uso único). Módulo único em
 # /opt/affiliate-platform/integrations/mercadolivre/mlauth.py.
 sys.path.insert(0, "/opt/affiliate-platform/integrations/mercadolivre")
-import mlauth  # noqa: E402
+try:
+    import mlauth  # noqa: E402
+except ImportError:  # fora deste homelab (sem a plataforma): o Mercado Livre é pulado em mercadolivre()
+    mlauth = None
 
 
 def ml_token():
@@ -115,7 +121,7 @@ def _ml_get(caminho, token):
 
 
 def mercadolivre(queries, com_descricao=()):
-    if not queries or not os.path.exists("/opt/mercadolivre-auth/ml-token.json"):
+    if not queries or mlauth is None or not os.path.exists("/opt/mercadolivre-auth/ml-token.json"):
         return []
     cfg = CFG.get("mercadolivre", {})
     pausa, limite = cfg.get("pausa_s", 0.4), cfg.get("produtos_por_busca", 20)

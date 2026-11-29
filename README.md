@@ -23,21 +23,11 @@ Cron (`extras/cron-xeon-watch`): 11h coleta, 22h coleta + resumo. Log com logrot
 
 ## Hospedar
 
-Só precisa de Python 3 (biblioteca padrão).
+Só precisa de Python 3 (biblioteca padrão). Passo a passo, como escolher as lojas e as peças:
+[docs/INSTALAR.md](docs/INSTALAR.md). Fora deste homelab o KaBuM! funciona direto; Shopee, AliExpress e Mercado
+Livre dependem de serviços daqui e são pulados com um aviso no log até você ligar os seus.
 
-1. Copie a pasta para `/opt/xeon-watch`, crie `data/` e o `webhook.env` com uma linha
-   `XW_DISCORD_WEBHOOK=https://discord.com/api/webhooks/...` (`chmod 600`). Sem webhook, ele só grava e mostra no log.
-2. Ajuste `config.json` às peças que você quer acompanhar.
-3. `sudo cp extras/cron-xeon-watch /etc/cron.d/xeon-watch && sudo cp extras/logrotate-xeon-watch /etc/logrotate.d/xeon-watch`.
-
-**Dependências deste homelab** (fora do repositório): Shopee e AliExpress rodam os coletores da plataforma de
-afiliados (`/opt/affiliate-platform`, `docker compose run`, só leitura), e o Mercado Livre usa o cofre de token
-compartilhado (`/opt/mercadolivre-auth` + `mlauth.py` da plataforma). Fora daqui:
-- o `import mlauth` está no topo do `watch.py`: **sem a plataforma o script não abre**. Remova esse import e faça
-  `ml_token()` levantar erro (o ML é pulado com um aviso no log); KaBuM não precisa de nada;
-- Shopee e AliExpress usam `docker compose run` na pasta da plataforma: sem ela, tire essas lojas do `config.json`;
-- para o ML, crie um app em developers.mercadolivre.com.br e troque `ml_token()`/`_ml_get()` em `watch.py` por um
-  OAuth próprio (a busca geral `/sites/MLB/search` dá 403; o app usa `products/search` + `products/{id}/items`).
+![Exemplo do aviso no Discord](docs/img/aviso-queda.png)
 
 ## Neste homelab
 
