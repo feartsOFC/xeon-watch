@@ -2,6 +2,13 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.1.1] — 02/12/2026
+
+### Novo
+- `tests/`: 12 testes de unidade sem rede (`python3 -m unittest discover -s tests -t .`): Mercado Livre parando no
+  5º 403 (404 não conta, oferta boa zera a contagem), aviso de loja vazia 1× por dia, coleta zerada tentando de novo,
+  leitura da capacidade de RAM/HD nos títulos e as categorias do `config.json`.
+
 ## [1.1.0] — 02/12/2026
 
 ### Novo
