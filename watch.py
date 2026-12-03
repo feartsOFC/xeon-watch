@@ -120,6 +120,10 @@ def _ml_get(caminho, token):
     return mlauth.get(caminho, token)
 
 
+ML_RECUSAS_SEGUIDAS = 5   # 401/403 seguidos nas ofertas = bloqueio do app, não falha de um produto
+MOTIVO_VAZIA = {}         # loja → por que veio sem nada (vai no aviso do Discord)
+
+
 def mercadolivre(queries, com_descricao=()):
     if not queries or mlauth is None or not os.path.exists("/opt/mercadolivre-auth/ml-token.json"):
         return []
@@ -130,8 +134,10 @@ def mercadolivre(queries, com_descricao=()):
     except Exception as e:
         log(f"[mercadolivre] erro: não renovou o token ({e}); pulando. Pode ser preciso autorizar o app de novo.")
         return []
-    out, vistos = [], set()
+    out, vistos, recusas = [], set(), 0
     for q in queries:
+        if recusas >= ML_RECUSAS_SEGUIDAS:
+            break
         try:
             r = _ml_get(f"/products/search?status=active&site_id=MLB&limit={limite}&q=" +
                         urllib.parse.quote(q), token)
@@ -143,8 +149,18 @@ def mercadolivre(queries, com_descricao=()):
             time.sleep(pausa)
             try:
                 ofs = _ml_get(f"/products/{pid}/items", token).get("results", [])
+                recusas = 0
             except urllib.error.HTTPError as e:
-                if e.code != 404:
+                if e.code in (401, 403):
+                    recusas += 1
+                    if recusas >= ML_RECUSAS_SEGUIDAS:
+                        # 02/12/2026: desde ~23/11 o ML recusa /products/{id}/items, /items e /sites/MLB/search para
+                        # este app (403 PolicyAgent/access_denied) — 500 erros por rodada no log, nenhuma oferta
+                        MOTIVO_VAZIA["mercadolivre"] = (f"a API recusou as ofertas (HTTP {e.code} em {recusas} "
+                                                        "seguidas) — permissão do app no Mercado Livre")
+                        log(f"[mercadolivre] {MOTIVO_VAZIA['mercadolivre']}; pulando o resto")
+                        break
+                elif e.code != 404:
                     log(f"[mercadolivre] erro nas ofertas de {pid}: HTTP {e.code}")
                 continue
             except Exception as e:
@@ -633,15 +649,57 @@ def montar_resumo(con, exec_id):
 
 
 # ---------------------------------------------------------------- comandos
+RETENTAR_S = 1800   # coleta zerada (ex.: DNS fora, 01/12 11h) → tenta de novo uma vez depois disso
+NOMES_LOJA = {"shopee": "Shopee", "aliexpress": "AliExpress", "kabum": "KaBuM!", "mercadolivre": "Mercado Livre"}
+AVISOS = os.path.join(BASE, "data", "avisos.json")
+
+
 def coletar(resumo, enviar):
-    inicio = datetime.now(TZ).isoformat(timespec="seconds")
-    usd = dolar()
     buscas = {"shopee": {}, "aliexpress": {}, "kabum": {}, "mercadolivre": {}}
     for cid, cat in CFG["categorias"].items():
         for loja, qs in cat["buscas"].items():
             for q in qs:
                 buscas[loja].setdefault(q, []).append(cid)
+    for tentativa in (1, 2):
+        inicio = datetime.now(TZ).isoformat(timespec="seconds")
+        usd = dolar()
+        brutos = buscar_todas(buscas)
+        if brutos or tentativa == 2:
+            break
+        log(f"coleta zerada (nenhuma loja respondeu); tento de novo em {RETENTAR_S // 60} min")
+        time.sleep(RETENTAR_S)
+    por_loja = {loja: sum(1 for b in brutos if b["loja"] == loja) for loja in buscas if buscas[loja]}
+    vazias = [loja for loja, n in por_loja.items() if not n]
+    if vazias:
+        avisar_vazias(vazias, todas=not brutos, enviar=enviar)
+    return gravar_e_avisar(buscas, brutos, inicio, usd, resumo, enviar, vazias)
 
+
+def avisar_vazias(vazias, todas, enviar):
+    """Loja sem nenhuma oferta passava em silêncio (o ML ficou de 23/11 a 02/12 sem trazer nada). Avisa no Discord
+    no máximo 1× por dia para o mesmo conjunto de lojas; coleta toda zerada avisa sempre."""
+    hoje = datetime.now(TZ).date().isoformat()
+    chave = ",".join(sorted(vazias))
+    try:
+        est = json.load(open(AVISOS))
+    except (OSError, ValueError):
+        est = {}
+    linhas = [f"• {NOMES_LOJA.get(l, l)}: {MOTIVO_VAZIA.get(l, 'nenhuma oferta (veja /var/log/xeon-watch.log)')}" for l in vazias]
+    log("lojas sem ofertas: " + "; ".join(linhas).replace("• ", ""))
+    if not enviar or (not todas and est.get(chave) == hoje):
+        return
+    titulo = ("⚠️ **xeon-watch**: a coleta veio **zerada** mesmo depois de tentar de novo."
+              if todas else "⚠️ **xeon-watch**: loja sem nenhuma oferta nesta coleta (os preços dela não entram no resumo):")
+    discord(texto=titulo + "\n" + "\n".join(linhas))
+    est = {k: v for k, v in est.items() if v == hoje}
+    est[chave] = hoje
+    tmp = AVISOS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(est, f)
+    os.replace(tmp, AVISOS)
+
+
+def buscar_todas(buscas):
     brutos = []
     brutos += rodar_api("shopee_collector", "fetch_shopee.py", list(buscas["shopee"]))
     brutos += rodar_api("aliexpress_collector", "fetch_ali.py", list(buscas["aliexpress"]))
@@ -655,7 +713,10 @@ def coletar(resumo, enviar):
         except Exception as e:
             log(f"[kabum] erro em '{slug}': {e}")
         time.sleep(4)
+    return brutos
 
+
+def gravar_e_avisar(buscas, brutos, inicio, usd, resumo, enviar, vazias):
     ofertas, vistos = [], set()
     for it in brutos:
         for cid in buscas[it["loja"]].get(it["busca"], []):
@@ -669,7 +730,7 @@ def coletar(resumo, enviar):
 
     con = abrir_db()
     cur = con.execute("INSERT INTO execucoes(inicio, brutos, validos, obs) VALUES (?,?,?,?)",
-                      (inicio, len(brutos), len(ofertas), f"usd={usd:.4f}"))
+                      (inicio, len(brutos), len(ofertas), f"usd={usd:.4f}" + (f" sem={','.join(vazias)}" if vazias else "")))
     eid = cur.lastrowid
     con.executemany("""INSERT INTO ofertas(exec_id, ts, cat, loja, item_id, titulo, preco, preco_max,
         efetivo, valor_un, detalhe, flags, vendas, nota, vendedor, url, imagem)
