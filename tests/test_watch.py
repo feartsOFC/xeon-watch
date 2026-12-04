@@ -2,21 +2,20 @@
 
     python3 -m unittest discover -s tests -t .
 
-Cobrem o que já deu problema: o ML recusando tudo em silêncio (23/11–02/12/2026), coleta zerada por falta de DNS
-(01/12/2026), aviso repetido no Discord e a leitura de capacidade dos títulos.
+Cobrem o que já deu problema: coleta zerada por falta de DNS (01/12/2026), aviso repetido no Discord, o resumo das
+22h quebrando com o campo obs 'usd=… sem=…' (03/12/2026), aviso de loja vazia por uma falha passageira da Shopee
+(04/12/2026), a saída do Mercado Livre (04/12/2026) e a leitura de capacidade dos títulos.
 """
 import importlib.util
-import io
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
-import urllib.error
 from unittest import mock
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOKEN_ML = "/opt/mercadolivre-auth/ml-token.json"
 
 
 def carregar():
@@ -32,68 +31,15 @@ def carregar():
 W = carregar()
 
 
-def http_erro(codigo):
-    return urllib.error.HTTPError("https://api", codigo, "x", {}, io.BytesIO(b""))
+class BancoTemp(unittest.TestCase):
+    """Banco e estado de avisos numa pasta temporária; o Discord vira uma lista."""
 
-
-class FakeML:
-    """Imita o mlauth: busca devolve N produtos; ofertas seguem a lista `respostas` (código HTTP ou lista de ofertas)."""
-
-    def __init__(self, n_produtos, respostas):
-        self.n, self.respostas, self.ofertas_pedidas = n_produtos, list(respostas), 0
-
-    def access_token(self):
-        return "tok"
-
-    def get(self, caminho, token):
-        if caminho.startswith("/products/search"):
-            return {"results": [{"id": f"MLB{i}", "name": f"Produto {i}"} for i in range(self.n)]}
-        if caminho.endswith("/items"):
-            self.ofertas_pedidas += 1
-            r = self.respostas.pop(0) if self.respostas else 403
-            if isinstance(r, int):
-                raise http_erro(r)
-            return {"results": r}
-        return {}
-
-
-def existe_token(caminho, _orig=os.path.exists):
-    return True if caminho == TOKEN_ML else _orig(caminho)
-
-
-class TestMercadoLivre(unittest.TestCase):
-    def setUp(self):
-        W.MOTIVO_VAZIA.clear()
-
-    def rodar(self, fake, buscas=("a", "b", "c")):
-        with mock.patch.object(W, "mlauth", fake), mock.patch("os.path.exists", existe_token):
-            return W.mercadolivre(list(buscas))
-
-    def test_para_no_quinto_403(self):
-        fake = FakeML(20, [403] * 100)
-        self.assertEqual(self.rodar(fake), [])
-        self.assertEqual(fake.ofertas_pedidas, W.ML_RECUSAS_SEGUIDAS)   # antes: 60 chamadas e 60 linhas de erro
-        self.assertIn("403", W.MOTIVO_VAZIA["mercadolivre"])
-
-    def test_404_nao_conta_e_sucesso_zera(self):
-        oferta = [{"item_id": "MLB999", "price": 100.0}]
-        fake = FakeML(10, [403, 403, 403, 403, oferta, 403, 403, 404, 403, 403])
-        out = self.rodar(fake, buscas=("a",))
-        self.assertEqual(len(out), 1)
-        self.assertEqual(fake.ofertas_pedidas, 10)
-        self.assertNotIn("mercadolivre", W.MOTIVO_VAZIA)
-
-    def test_sem_token_pula_sem_erro(self):
-        with mock.patch.object(W, "mlauth", FakeML(1, [])), mock.patch("os.path.exists", lambda p: False):
-            self.assertEqual(W.mercadolivre(["a"]), [])
-
-
-class TestAvisos(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="xeon-teste-")
         self.enviados = []
-        self.p = [mock.patch.object(W, "AVISOS", os.path.join(self.tmp, "avisos.json")),
-                  mock.patch.object(W, "discord", lambda texto=None, embeds=None: self.enviados.append(texto))]
+        self.p = [mock.patch.object(W, "DB", os.path.join(self.tmp, "precos.db")),
+                  mock.patch.object(W, "AVISOS", os.path.join(self.tmp, "avisos.json")),
+                  mock.patch.object(W, "discord", lambda texto=None, embeds=None: self.enviados.append(texto or embeds))]
         for p in self.p:
             p.start()
 
@@ -101,29 +47,149 @@ class TestAvisos(unittest.TestCase):
         for p in self.p:
             p.stop()
 
-    def test_loja_vazia_avisa_uma_vez_por_dia(self):
-        W.avisar_vazias(["mercadolivre"], todas=False, enviar=True)
-        W.avisar_vazias(["mercadolivre"], todas=False, enviar=True)
+    def execucao(self, obs, ofertas=()):
+        con = W.abrir_db()
+        eid = con.execute("INSERT INTO execucoes(inicio, brutos, validos, obs) VALUES (?,?,?,?)",
+                          ("2026-12-03T22:00:00-03:00", len(ofertas), len(ofertas), obs)).lastrowid
+        for cat, loja, valor, flags in ofertas:
+            con.execute("""INSERT INTO ofertas(exec_id, ts, cat, loja, item_id, titulo, preco, efetivo, valor_un, detalhe,
+                flags, vendas, nota, vendedor, url, imagem) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (eid, "2026-12-03T22:00:00-03:00", cat, loja, f"{loja}-{cat}-{valor}", f"{cat} teste", valor,
+                         valor, valor, "", flags, 0, "None", "vendedor", "https://exemplo/x", ""))
+        con.commit()
+        return con, eid
+
+
+class TestAvisos(BancoTemp):
+    def test_vazia_numa_coleta_so_nao_avisa(self):
+        # 04/12/2026 11h: a Shopee deu "System Error" e veio vazia uma vez → não é motivo para aviso
+        W.avisar_vazias(["shopee"], todas=False, enviar=True, anteriores=set())
+        self.assertEqual(self.enviados, [])
+
+    def test_vazia_em_duas_coletas_seguidas_avisa(self):
+        W.avisar_vazias(["shopee"], todas=False, enviar=True, anteriores={"shopee"})
         self.assertEqual(len(self.enviados), 1)
-        W.avisar_vazias(["mercadolivre", "kabum"], todas=False, enviar=True)  # conjunto novo: avisa
+        self.assertIn("Shopee", self.enviados[0])
+        self.assertIn("duas coletas seguidas", self.enviados[0])
+
+    def test_so_avisa_as_que_repetiram(self):
+        W.avisar_vazias(["shopee", "kabum"], todas=False, enviar=True, anteriores={"kabum"})
+        self.assertEqual(len(self.enviados), 1)
+        self.assertIn("KaBuM", self.enviados[0])
+        self.assertNotIn("Shopee", self.enviados[0])
+
+    def test_anteriores_vem_do_banco(self):
+        con, _ = self.execucao("usd=5.6601 sem=shopee")
+        con.close()
+        self.assertEqual(W.vazias_anteriores(), {"shopee"})
+        W.avisar_vazias(["shopee"], todas=False, enviar=True)
+        self.assertEqual(len(self.enviados), 1)
+
+    def test_banco_vazio_nao_avisa_nem_quebra(self):
+        self.assertEqual(W.vazias_anteriores(), set())
+        W.avisar_vazias(["shopee"], todas=False, enviar=True)
+        self.assertEqual(self.enviados, [])
+
+    def test_loja_vazia_avisa_uma_vez_por_dia(self):
+        W.avisar_vazias(["kabum"], todas=False, enviar=True, anteriores={"kabum"})
+        W.avisar_vazias(["kabum"], todas=False, enviar=True, anteriores={"kabum"})
+        self.assertEqual(len(self.enviados), 1)
+        W.avisar_vazias(["kabum", "shopee"], todas=False, enviar=True, anteriores={"kabum", "shopee"})  # conjunto novo
         self.assertEqual(len(self.enviados), 2)
 
     def test_coleta_zerada_avisa_sempre(self):
-        W.avisar_vazias(["shopee"], todas=True, enviar=True)
-        W.avisar_vazias(["shopee"], todas=True, enviar=True)
+        W.avisar_vazias(["shopee"], todas=True, enviar=True, anteriores=set())
+        W.avisar_vazias(["shopee"], todas=True, enviar=True, anteriores=set())
         self.assertEqual(len(self.enviados), 2)
         self.assertIn("zerada", self.enviados[0])
 
     def test_sem_enviar_nao_manda(self):
-        W.avisar_vazias(["shopee"], todas=True, enviar=False)
+        W.avisar_vazias(["shopee"], todas=True, enviar=False, anteriores=set())
         self.assertEqual(self.enviados, [])
 
     def test_estado_corrompido_nao_quebra(self):
         with open(W.AVISOS, "w") as f:
             f.write("{quebrado")
-        W.avisar_vazias(["shopee"], todas=False, enviar=True)
+        W.avisar_vazias(["shopee"], todas=False, enviar=True, anteriores={"shopee"})
         self.assertEqual(len(self.enviados), 1)
         json.load(open(W.AVISOS))
+
+
+class TestResumo(BancoTemp):
+    """03/12/2026 22h: ValueError: could not convert string to float: '5.6601 sem=mercadolivre' — o resumo do dia
+    não saiu. Qualquer obs gravado por gravar_e_avisar() tem que passar por embeds_resumo()."""
+
+    def test_obs(self):
+        casos = {"usd=5.6601": (5.6601, set()), "usd=5.6601 sem=shopee": (5.6601, {"shopee"}),
+                 "usd=5.6601 sem=shopee,kabum": (5.6601, {"shopee", "kabum"}), "": (None, set()), None: (None, set())}
+        for obs, (usd, sem) in casos.items():
+            with self.subTest(obs=obs):
+                self.assertEqual(W.dolar_da_obs(obs), usd)
+                self.assertEqual(W.vazias_da_obs(obs), sem)
+
+    def test_embed_com_loja_vazia_no_obs(self):
+        con, eid = self.execucao("usd=5.6601 sem=shopee", [("cpu", "kabum", 99.0, "")])
+        e = W.embeds_resumo(con, eid)[0]
+        dolar = next(f["value"] for f in e["fields"] if f["name"] == "Dólar")
+        self.assertEqual(dolar, "R$ 5,66")
+
+    def test_embed_sem_dolar(self):
+        con, eid = self.execucao(None)
+        e = W.embeds_resumo(con, eid)[0]
+        self.assertEqual(next(f["value"] for f in e["fields"] if f["name"] == "Dólar"), "—")
+
+    def test_gravar_com_loja_vazia_e_resumo_nao_quebra(self):
+        # o caminho real do cron das 22h: grava o obs com "sem=" e monta o resumo em seguida
+        buscas = W.montar_buscas(W.CFG["categorias"])
+        with mock.patch("builtins.print"):
+            W.gravar_e_avisar(buscas, [], "2026-12-03T22:00:00-03:00", 5.6601, True, True, ["shopee", "kabum"])
+        self.assertEqual(len(self.enviados), 1)
+        obs = W.abrir_db().execute("SELECT obs FROM execucoes").fetchone()[0]
+        self.assertEqual(W.vazias_da_obs(obs), {"shopee", "kabum"})
+
+
+class TestLojaQueSaiu(BancoTemp):
+    """04/12/2026: o Mercado Livre saiu (API 403 ResourceDeprecated desde 23/11)."""
+
+    def test_config_sem_mercado_livre(self):
+        self.assertNotIn("mercadolivre", W.CFG)
+        for cid, cat in W.CFG["categorias"].items():
+            with self.subTest(cat=cid):
+                self.assertNotIn("mercadolivre", cat["buscas"])
+        self.assertNotIn("mercadolivre", W.LOJAS)
+
+    def test_config_antigo_com_loja_que_saiu_nao_quebra(self):
+        cats = {"cpu": {"buscas": {"kabum": ["xeon"], "mercadolivre": ["xeon e5"]}}}
+        b = W.montar_buscas(cats)
+        self.assertEqual(set(b), set(W.LOJAS))
+        self.assertEqual(b["kabum"], {"xeon": ["cpu"]})
+
+    def test_buscar_todas_consulta_todas_as_lojas(self):
+        chamadas = []
+        buscas = {"shopee": {"a": ["cpu"]}, "aliexpress": {"b": ["cpu"]}, "kabum": {"c": ["cpu"]}}
+        with mock.patch.object(W, "rodar_api", lambda img, f, qs: chamadas.append(img) or []), \
+                mock.patch.object(W, "kabum", lambda slug, sock: chamadas.append("kabum") or []):
+            W.buscar_todas(buscas)
+        self.assertEqual(sorted(chamadas), sorted(["shopee_collector", "aliexpress_collector", "kabum"]))
+        self.assertEqual(set(buscas), set(W.LOJAS))
+
+    def test_minimo_de_loja_que_saiu_e_refeito(self):
+        con, _ = self.execucao("usd=5.6", [("placa", "mercadolivre", 589.0, ""), ("placa", "shopee", 700.0, ""),
+                                            ("placa", "kabum", 650.0, ""), ("placa", "aliexpress", 400.0, "importado"),
+                                            ("cooler", "mercadolivre", 199.0, "")])
+        con.execute("INSERT INTO minimos VALUES ('placa', 589, '2026-12-01T00:00:00-03:00', 'mercadolivre', 'MLB1', 'p')")
+        con.execute("INSERT INTO minimos VALUES ('cooler', 199, '2026-12-01T00:00:00-03:00', 'mercadolivre', 'MLB2', 'c')")
+        # oferta mais barata, mas de antes do mínimo do ML (regras antigas da categoria): não entra
+        con.execute("""INSERT INTO ofertas(exec_id, ts, cat, loja, item_id, titulo, valor_un, flags)
+            VALUES (0, '2026-11-09T19:00:00-03:00', 'placa', 'shopee', 'velha', 'placa antiga', 100, '')""")
+        con.execute("INSERT INTO minimos VALUES ('cpu', 71, 'x', 'shopee', 'S1', 'cpu')")
+        con.commit()
+        con.close()
+        con = W.abrir_db()
+        m = {r[0]: (r[1], r[2]) for r in con.execute("SELECT cat, valor_un, loja FROM minimos")}
+        self.assertEqual(m["placa"], (650.0, "kabum"))        # importado não conta como 🇧🇷
+        self.assertNotIn("cooler", m)                         # só havia do ML
+        self.assertEqual(m["cpu"], (71.0, "shopee"))          # loja que ficou não muda
 
 
 class TestColeta(unittest.TestCase):
@@ -165,7 +231,7 @@ class TestTitulos(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     def test_categorias_validas(self):
-        lojas = {"shopee", "aliexpress", "kabum", "mercadolivre"}
+        lojas = set(W.LOJAS)
         for cid, cat in W.CFG["categorias"].items():
             with self.subTest(cat=cid):
                 self.assertTrue(set(cat["buscas"]) <= lojas, f"loja desconhecida: {set(cat['buscas']) - lojas}")

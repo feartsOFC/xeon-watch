@@ -19,11 +19,7 @@
           "kit machinist mr9a 2680 v4 64gb",
           "kit xeon 2680v4 64gb x99"
         ],
-        "aliexpress": [],
-        "mercadolivre": [
-          "machinist mr9a pro max 2680 v4 64gb",
-          "kit x99 2680 v4 64gb"
-        ]
+        "aliexpress": []
       },
       "incluir": [
         "mr9a",
@@ -47,9 +43,6 @@
           "placa mae x99 mr9a pro max"
         ],
         "aliexpress": [
-          "machinist mr9a pro max"
-        ],
-        "mercadolivre": [
           "machinist mr9a pro max"
         ]
       },
@@ -80,9 +73,6 @@
         ],
         "kabum": [
           "xeon-e5-2680-v4"
-        ],
-        "mercadolivre": [
-          "xeon e5 2680 v4"
         ]
       },
       "incluir": [
@@ -121,10 +111,6 @@
         ],
         "kabum": [
           "memoria-ddr4-ecc"
-        ],
-        "mercadolivre": [
-          "memoria ddr4 16gb ecc registrada",
-          "memoria ddr4 32gb ecc registrada"
         ]
       },
       "incluir": [
@@ -158,18 +144,6 @@
           "ssd kingston kc3000 512gb",
           "ssd crucial mx500 500gb",
           "ssd wd red sn700 500gb",
-          "ssd samsung pm9a1 512gb"
-        ],
-        "mercadolivre": [
-          "ssd samsung 970 evo plus 500gb",
-          "ssd samsung 870 evo 500gb",
-          "ssd kingston kc3000 512gb",
-          "ssd kingston kc600 512gb",
-          "ssd crucial mx500 500gb",
-          "ssd crucial t500 500gb",
-          "ssd wd red sn700 500gb",
-          "ssd sk hynix p41 500gb",
-          "ssd samsung pm893 480gb",
           "ssd samsung pm9a1 512gb"
         ],
         "kabum": [
@@ -240,15 +214,6 @@
           "hd-ironwolf",
           "hd-toshiba-n300",
           "hd-seagate-exos"
-        ],
-        "mercadolivre": [
-          "hd wd red plus",
-          "hd seagate ironwolf",
-          "hd seagate exos",
-          "hd toshiba n300",
-          "hd wd ultrastar",
-          "hd 4tb nas",
-          "hd 6tb nas"
         ]
       },
       "incluir": [
@@ -282,12 +247,6 @@
         ],
         "kabum": [
           "cooler-processador"
-        ],
-        "mercadolivre": [
-          "cooler processador lga 2011",
-          "air cooler processador torre",
-          "cooler processador 4 heatpipes",
-          "cooler processador 6 heatpipes"
         ]
       },
       "incluir": [
@@ -311,7 +270,7 @@
         "hp proliant",
         "\\d ?/ ?\\d ?(tubos|heat)"
       ],
-      "obs": "Exige torre com 4+ heatpipes (folga para os 120 W do 2680 v4). Na KaBuM e no Mercado Livre o soquete e os heatpipes vêm da descrição do produto.",
+      "obs": "Exige torre com 4+ heatpipes (folga para os 120 W do 2680 v4). Na KaBuM o soquete e os heatpipes vêm da descrição do produto.",
       "socket_na_descricao": true
     }
   },
@@ -319,10 +278,5 @@
     "ram",
     "ssd",
     "hdd"
-  ],
-  "mercadolivre": {
-    "_doc": "API oficial: busca no catálogo (products/search) + ofertas de cada produto (products/{id}/items). A busca geral do site (/sites/MLB/search) é 403 mesmo com token.",
-    "produtos_por_busca": 20,
-    "pausa_s": 0.4
-  }
+  ]
 }

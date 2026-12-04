@@ -3,5 +3,5 @@
 set -eu
 cd "$(dirname "$0")"
 pct exec 202 -- tar -C /opt/xeon-watch -cf - --exclude=./data --exclude='*.env' --exclude='*.bak' --exclude=__pycache__ . | tar -xf -
-bash /opt/homelab-memory/scripts/checar-segredos.sh . || echo "ATENÇÃO: revise os achados (watch.py 'token = ml_token()' é falso positivo)"
+bash /opt/homelab-memory/scripts/checar-segredos.sh . || echo "ATENÇÃO: revise os achados"
 git status --short

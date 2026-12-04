@@ -2,6 +2,26 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.2.0] — 04/12/2026
+
+### Mudou
+- **Mercado Livre removido.** Desde 23/11 a API do ML recusa as ofertas para apps de terceiros (403
+  `ResourceDeprecated`, mesmo com todas as permissões liberadas), então a loja só gerava aviso. Saíram o código, as
+  buscas do `config.json` e a dependência do `mlauth` da plataforma. Um `config.json` antigo com buscas
+  `mercadolivre` continua funcionando: a loja é ignorada com uma linha no log.
+- "Menor já visto" que era do Mercado Livre é refeito sozinho com as lojas que ficaram (só ofertas 🇧🇷); a categoria
+  que só tinha mínimo do ML fica sem mínimo até a próxima coleta.
+- Aviso de loja vazia só quando ela vem vazia em **duas coletas seguidas**. A Shopee devolve "System Error" em rajadas
+  quase toda manhã e uma coleta vazia sozinha não é problema. Coleta toda zerada continua avisando sempre.
+
+### Corrigido
+- O resumo das 22h quebrava (`could not convert string to float: '5.6601 sem=mercadolivre'`) sempre que alguma loja
+  vinha vazia, e o resumo do dia não chegava ao Discord (03/12).
+
+### Novo
+- 10 testes a mais (22 no total): resumo com loja vazia no `obs` (caminho real do cron das 22h), aviso só na 2ª coleta
+  vazia, `config.json` sem Mercado Livre, config antigo com loja que saiu, todas as lojas consultadas e mínimo refeito.
+
 ## [1.1.1] — 02/12/2026
 
 ### Novo

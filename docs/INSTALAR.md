@@ -39,7 +39,6 @@ sudo cp extras/logrotate-xeon-watch /etc/logrotate.d/xeon-watch
 |---|---|
 | **KaBuM!** | funciona direto (busca pública do site) |
 | **Shopee** e **AliExpress** | usam os coletores de outra aplicação daqui (`/opt/affiliate-platform`). Sem ela, o `watch.py` pula essas lojas e escreve um aviso no log; tire as buscas `shopee`/`aliexpress` do `config.json` para ficar sem o aviso |
-| **Mercado Livre** | usa um token OAuth guardado em `/opt/mercadolivre-auth`. Sem ele a loja é pulada. Para ligar: crie um app em developers.mercadolivre.com.br e troque `ml_token()`/`_ml_get()` no `watch.py` pelo seu OAuth (a busca geral `/sites/MLB/search` responde 403; o código usa `products/search` + `products/{id}/items`) |
 
 ## Escolher as peças
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """xeon-watch — observa preços das peças do servidor Xeon (CT202).
 
-Lojas: Mercado Livre (API oficial com OAuth: catálogo + ofertas por produto), Shopee e AliExpress pelas APIs de afiliado já configuradas na plataforma
-(só leitura, via `docker compose run` das imagens dos coletores, sem gravar no
-banco dela) e KaBuM pela página pública de busca. Mercado Livre: pendente (exige
-geral /sites/MLB/search segue 403 mesmo com token).
+Lojas: Shopee e AliExpress pelas APIs de afiliado já configuradas na plataforma (só leitura, via
+`docker compose run` das imagens dos coletores, sem gravar no banco dela) e KaBuM pela página pública de busca.
+O Mercado Livre saiu em 04/12/2026: desde 23/11 a API recusa as ofertas para apps de terceiros
+(403 ResourceDeprecated) e não há como liberar pelo portal.
 
 Uso:
   watch.py coletar [--resumo] [--sem-discord]   coleta, grava no SQLite, avisa quedas
@@ -98,100 +98,9 @@ def kabum(slug, socket_desc):
     return out
 
 
-# ---------------------------------------------------------------- mercado livre
-ML_API = "https://api.mercadolibre.com"
-
-
-# Token do ML: cofre compartilhado com a plataforma de afiliados (/opt/mercadolivre-auth,
-# trava de arquivo; o refresh_token é de uso único). Módulo único em
-# /opt/affiliate-platform/integrations/mercadolivre/mlauth.py.
-sys.path.insert(0, "/opt/affiliate-platform/integrations/mercadolivre")
-try:
-    import mlauth  # noqa: E402
-except ImportError:  # fora deste homelab (sem a plataforma): o Mercado Livre é pulado em mercadolivre()
-    mlauth = None
-
-
-def ml_token():
-    return mlauth.access_token()
-
-
-def _ml_get(caminho, token):
-    return mlauth.get(caminho, token)
-
-
-ML_RECUSAS_SEGUIDAS = 5   # 401/403 seguidos nas ofertas = bloqueio do app, não falha de um produto
+# ---------------------------------------------------------------- lojas
+LOJAS = ("shopee", "aliexpress", "kabum")   # o que buscar_todas() sabe consultar
 MOTIVO_VAZIA = {}         # loja → por que veio sem nada (vai no aviso do Discord)
-
-
-def mercadolivre(queries, com_descricao=()):
-    if not queries or mlauth is None or not os.path.exists("/opt/mercadolivre-auth/ml-token.json"):
-        return []
-    cfg = CFG.get("mercadolivre", {})
-    pausa, limite = cfg.get("pausa_s", 0.4), cfg.get("produtos_por_busca", 20)
-    try:
-        token = ml_token()
-    except Exception as e:
-        log(f"[mercadolivre] erro: não renovou o token ({e}); pulando. Pode ser preciso autorizar o app de novo.")
-        return []
-    out, vistos, recusas = [], set(), 0
-    for q in queries:
-        if recusas >= ML_RECUSAS_SEGUIDAS:
-            break
-        try:
-            r = _ml_get(f"/products/search?status=active&site_id=MLB&limit={limite}&q=" +
-                        urllib.parse.quote(q), token)
-        except Exception as e:
-            log(f"[mercadolivre] erro na busca '{q}': {e}")
-            continue
-        for prod in r.get("results", []):
-            pid = prod["id"]
-            time.sleep(pausa)
-            try:
-                ofs = _ml_get(f"/products/{pid}/items", token).get("results", [])
-                recusas = 0
-            except urllib.error.HTTPError as e:
-                if e.code in (401, 403):
-                    recusas += 1
-                    if recusas >= ML_RECUSAS_SEGUIDAS:
-                        # 02/12/2026: desde ~23/11 o ML recusa /products/{id}/items, /items e /sites/MLB/search para
-                        # este app (403 PolicyAgent/access_denied) — 500 erros por rodada no log, nenhuma oferta
-                        MOTIVO_VAZIA["mercadolivre"] = (f"a API recusou as ofertas (HTTP {e.code} em {recusas} "
-                                                        "seguidas) — permissão do app no Mercado Livre")
-                        log(f"[mercadolivre] {MOTIVO_VAZIA['mercadolivre']}; pulando o resto")
-                        break
-                elif e.code != 404:
-                    log(f"[mercadolivre] erro nas ofertas de {pid}: HTTP {e.code}")
-                continue
-            except Exception as e:
-                log(f"[mercadolivre] erro nas ofertas de {pid}: {e}")
-                continue
-            marcas = ""
-            if q in com_descricao:
-                try:
-                    det = _ml_get(f"/products/{pid}", token)
-                    marcas = marcas_descricao((det.get("short_description") or {}).get("content"))
-                except Exception as e:
-                    log(f"[mercadolivre] sem descrição de {pid}: {e}")
-            fotos = prod.get("pictures") or []
-            imagem = fotos[0].get("url", "") if fotos else ""
-            for it in ofs:
-                iid = it.get("item_id")
-                if not iid or not it.get("price"):
-                    continue
-                titulo = prod.get("name", "") + marcas
-                if it.get("condition") == "used":
-                    titulo += " (usado)"
-                frete = (it.get("shipping") or {}).get("free_shipping")
-                out.append({"loja": "mercadolivre", "busca": q, "id": iid, "titulo": titulo,
-                            "preco": float(it["price"]), "preco_max": None,
-                            "url": f"https://produto.mercadolivre.com.br/{iid[:3]}-{iid[3:]}",
-                            "vendas": 0, "nota": None,
-                            "vendedor": ("frete grátis · " if frete else "") + f"vendedor {it.get('seller_id')}",
-                            "imagem": imagem})
-        time.sleep(pausa)
-    log(f"[mercadolivre] {len(out)} ofertas")
-    return out
 
 
 def dolar():
@@ -305,7 +214,39 @@ def abrir_db():
     cols = [r[1] for r in con.execute("PRAGMA table_info(ofertas)")]
     if "imagem" not in cols:
         con.execute("ALTER TABLE ofertas ADD COLUMN imagem TEXT")
+    limpar_minimos(con)
     return con
+
+
+def limpar_minimos(con):
+    """'Menor já visto' de loja que saiu (o Mercado Livre, 04/12/2026) não dá mais para comprar por aqui: refaz o
+    mínimo da categoria só com as lojas de LOJAS (mesmo filtro 🇧🇷 de melhores()), a partir da data do mínimo antigo —
+    ofertas de antes podem ser de quando as regras da categoria eram outras (ex.: SSD sem DRAM até 10/11).
+    Sem oferta → apaga o mínimo."""
+    marcas = ",".join("?" * len(LOJAS))
+    velhas = con.execute(f"SELECT cat, ts FROM minimos WHERE loja NOT IN ({marcas})", LOJAS).fetchall()
+    for cat, desde in velhas:
+        r = con.execute(f"""SELECT valor_un, ts, loja, item_id, titulo FROM ofertas WHERE cat=? AND ts>=?
+            AND loja IN ({marcas}) AND flags NOT LIKE '%importado%' AND flags NOT LIKE '%faixa_de_precos%'
+            ORDER BY valor_un, ts LIMIT 1""", (cat, desde or "", *LOJAS)).fetchone()
+        if r:
+            con.execute("INSERT OR REPLACE INTO minimos VALUES (?,?,?,?,?,?)", (cat, *r))
+        else:
+            con.execute("DELETE FROM minimos WHERE cat=?", (cat,))
+    if velhas:
+        con.commit()
+        log(f"menor já visto refeito sem as lojas que saíram: {', '.join(c for c, _ in velhas)}")
+
+
+def dolar_da_obs(obs):
+    """Campo obs de execucoes: 'usd=5.6601' e, desde a v1.1.0, ' sem=loja,loja'. Devolve o dólar (float) ou None."""
+    m = re.search(r"usd=([\d.]+)", obs or "")
+    return float(m.group(1)) if m else None
+
+
+def vazias_da_obs(obs):
+    m = re.search(r"sem=([\w,]+)", obs or "")
+    return set(m.group(1).split(",")) if m else set()
 
 
 def melhores(con, exec_id, cat, n=3, so_br=True):
@@ -363,8 +304,8 @@ def discord(texto=None, embeds=None):
 
 
 # ---------------------------------------------------------------- embeds
-COR_LOJA = {"shopee": 0xEE4D2D, "kabum": 0x0060B1, "aliexpress": 0xE62E04, "mercadolivre": 0xFFE600}
-NOME_LOJA = {"shopee": "Shopee", "kabum": "KaBuM!", "aliexpress": "AliExpress", "mercadolivre": "Mercado Livre"}
+COR_LOJA = {"shopee": 0xEE4D2D, "kabum": 0x0060B1, "aliexpress": 0xE62E04}
+NOME_LOJA = {"shopee": "Shopee", "kabum": "KaBuM!", "aliexpress": "AliExpress"}
 COR_NEUTRA, COR_QUEDA, COR_CAPA = 0x4F545C, 0x2ECC71, 0x5865F2
 ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "ssd": "⚡", "hdd": "💽", "cooler": "❄️"}
 AVULSAS = ("placa", "cpu", "ram", "ssd", "cooler")
@@ -562,7 +503,8 @@ def embeds_resumo(con, exec_id):
         desc = topo + "\n\n" + "\n\n".join(blocos)
         if len(desc) <= 4000:
             break
-    usd = (ex[3] or "").replace("usd=", "")
+    # 03/12/2026 22h: o resumo quebrou com float('5.6601 sem=mercadolivre') — obs tem mais que o dólar
+    usd = dolar_da_obs(ex[3])
     return [{
         "title": "🖥️ Servidor Xeon — resumo de preços",
         "color": COR_CAPA,
@@ -570,7 +512,7 @@ def embeds_resumo(con, exec_id):
         "fields": [
             {"name": "Coleta", "value": f"#{exec_id}", "inline": True},
             {"name": "Anúncios", "value": f"{ex[2]} válidos de {ex[1]}", "inline": True},
-            {"name": "Dólar", "value": f"R$ {float(usd):.2f}".replace(".", ",") if usd else "—", "inline": True},
+            {"name": "Dólar", "value": f"R$ {usd:.2f}".replace(".", ",") if usd else "—", "inline": True},
         ],
         "footer": {"text": "🇧🇷 melhor no Brasil · ✈️ importado com impostos estimados · preços sem frete"},
         "timestamp": ex[0],
@@ -650,16 +592,28 @@ def montar_resumo(con, exec_id):
 
 # ---------------------------------------------------------------- comandos
 RETENTAR_S = 1800   # coleta zerada (ex.: DNS fora, 01/12 11h) → tenta de novo uma vez depois disso
-NOMES_LOJA = {"shopee": "Shopee", "aliexpress": "AliExpress", "kabum": "KaBuM!", "mercadolivre": "Mercado Livre"}
 AVISOS = os.path.join(BASE, "data", "avisos.json")
 
 
-def coletar(resumo, enviar):
-    buscas = {"shopee": {}, "aliexpress": {}, "kabum": {}, "mercadolivre": {}}
-    for cid, cat in CFG["categorias"].items():
+def montar_buscas(categorias):
+    """Busca → categorias, por loja. Loja do config.json que não existe mais (ex.: "mercadolivre") é ignorada com
+    uma linha no log em vez de quebrar quem ainda tem o config antigo."""
+    buscas = {loja: {} for loja in LOJAS}
+    ignoradas = set()
+    for cid, cat in categorias.items():
         for loja, qs in cat["buscas"].items():
+            if loja not in buscas:
+                ignoradas.add(loja)
+                continue
             for q in qs:
                 buscas[loja].setdefault(q, []).append(cid)
+    if ignoradas:
+        log(f"config.json: loja(s) que o xeon-watch não consulta mais, ignorada(s): {', '.join(sorted(ignoradas))}")
+    return buscas
+
+
+def coletar(resumo, enviar):
+    buscas = montar_buscas(CFG["categorias"])
     for tentativa in (1, 2):
         inicio = datetime.now(TZ).isoformat(timespec="seconds")
         usd = dolar()
@@ -675,21 +629,44 @@ def coletar(resumo, enviar):
     return gravar_e_avisar(buscas, brutos, inicio, usd, resumo, enviar, vazias)
 
 
-def avisar_vazias(vazias, todas, enviar):
+def vazias_anteriores():
+    """Lojas que vieram vazias na coleta anterior (campo obs 'sem=…' da última execução gravada)."""
+    try:
+        con = abrir_db()
+        r = con.execute("SELECT obs FROM execucoes ORDER BY id DESC LIMIT 1").fetchone()
+        con.close()
+    except sqlite3.Error:
+        return set()
+    return vazias_da_obs(r[0]) if r else set()
+
+
+def avisar_vazias(vazias, todas, enviar, anteriores=None):
     """Loja sem nenhuma oferta passava em silêncio (o ML ficou de 23/11 a 02/12 sem trazer nada). Avisa no Discord
-    no máximo 1× por dia para o mesmo conjunto de lojas; coleta toda zerada avisa sempre."""
+    quando a loja vem vazia em DUAS coletas seguidas — a Shopee devolve "System Error" em rajadas quase toda
+    manhã e uma coleta vazia sozinha não é problema (04/12/2026) — no máximo 1× por dia para o mesmo conjunto de
+    lojas. Coleta toda zerada avisa sempre."""
     hoje = datetime.now(TZ).date().isoformat()
+    if anteriores is None:
+        anteriores = vazias_anteriores()
+    linhas = [f"• {NOME_LOJA.get(l, l)}: {MOTIVO_VAZIA.get(l, 'nenhuma oferta (veja /var/log/xeon-watch.log)')}" for l in vazias]
+    log("lojas sem ofertas: " + "; ".join(linhas).replace("• ", ""))
+    if not todas:
+        repetidas = [l for l in vazias if l in anteriores]
+        if not repetidas:
+            log("vazia só nesta coleta; aviso no Discord se vier vazia de novo na próxima")
+            return
+        vazias = repetidas
+        linhas = [f"• {NOME_LOJA.get(l, l)}: {MOTIVO_VAZIA.get(l, 'nenhuma oferta nas 2 últimas coletas (veja /var/log/xeon-watch.log)')}"
+                  for l in vazias]
     chave = ",".join(sorted(vazias))
     try:
         est = json.load(open(AVISOS))
     except (OSError, ValueError):
         est = {}
-    linhas = [f"• {NOMES_LOJA.get(l, l)}: {MOTIVO_VAZIA.get(l, 'nenhuma oferta (veja /var/log/xeon-watch.log)')}" for l in vazias]
-    log("lojas sem ofertas: " + "; ".join(linhas).replace("• ", ""))
     if not enviar or (not todas and est.get(chave) == hoje):
         return
     titulo = ("⚠️ **xeon-watch**: a coleta veio **zerada** mesmo depois de tentar de novo."
-              if todas else "⚠️ **xeon-watch**: loja sem nenhuma oferta nesta coleta (os preços dela não entram no resumo):")
+              if todas else "⚠️ **xeon-watch**: loja sem nenhuma oferta em duas coletas seguidas (os preços dela não entram no resumo):")
     discord(texto=titulo + "\n" + "\n".join(linhas))
     est = {k: v for k, v in est.items() if v == hoje}
     est[chave] = hoje
@@ -703,9 +680,6 @@ def buscar_todas(buscas):
     brutos = []
     brutos += rodar_api("shopee_collector", "fetch_shopee.py", list(buscas["shopee"]))
     brutos += rodar_api("aliexpress_collector", "fetch_ali.py", list(buscas["aliexpress"]))
-    desc_ml = {q for q, cs in buscas["mercadolivre"].items()
-               if any(CFG["categorias"][c].get("socket_na_descricao") for c in cs)}
-    brutos += mercadolivre(list(buscas["mercadolivre"]), desc_ml)
     for slug in buscas["kabum"]:
         sock = any(CFG["categorias"][c].get("socket_na_descricao") for c in buscas["kabum"][slug])
         try:
