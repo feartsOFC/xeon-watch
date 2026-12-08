@@ -298,9 +298,11 @@
         "sfp|fibra|10 ?g|2[.,]5 ?g",
         "usb|wi-?fi|wireless|m\\.2",
         "notebook|switch|roteador|mini ?pc|soft ?router|firewall|placa mae|motherboard",
-        "kit com \\d|lote"
+        "kit com \\d|lote",
+        "blende|shield|escudo|espelho|bracket|suporte|viseira|bezel|baffle|protecao",
+        "\\bml2\\b|\\bocp|mezanino|placa filha|daughter|\\brndc\\b"
       ],
-      "obs": "Opcional: fica fora do total do servidor e aparece só numa linha 'HD mais barato + NIC'. Só chips Intel 1 GbE de driver estável (igb). 2.5G (i225/i226) e 10G ficam de fora. Para o OPNsense de verdade, preferir a i350-T2/T4 (2 ou 4 portas). Usada de servidor é normal; na AliExpress há i350 falsificada."
+      "obs": "Opcional: fica fora do total do servidor e aparece só numa linha 'HD mais barato + NIC'. Só chips Intel 1 GbE de driver estável (igb). 2.5G (i225/i226) e 10G ficam de fora. Para o OPNsense de verdade, preferir a i350-T2/T4 (2 ou 4 portas). Usada de servidor é normal; na AliExpress há i350 falsificada. Espelho/suporte avulso e placas de encaixe próprio de servidor (ML2, OCP, placa filha/rNDC) ficam de fora (v1.3.1)."
     }
   },
   "ignorar_varias_capacidades": [

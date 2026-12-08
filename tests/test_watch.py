@@ -238,10 +238,23 @@ class TestNic(BancoTemp):
 
     def test_titulos(self):
         aceita = ["Placa de Rede Intel I350-T2 Dual Gigabit PCIe", "Intel i210-T1 Gigabit Network Adapter",
-                  "Placa de rede Intel I350-T4 4 portas servidor usada"]
+                  "Placa de rede Intel I350-T4 4 portas servidor usada",
+                  # títulos reais da Shopee em 08/12/2026
+                  "Placa De Rede Ethernet Dell V5XVT Intel I350-T2 DP 1GB PCIe YG4N3 7MJH5 8WWC9",
+                  "Dell 0T34F4 0K9CR1 0NWK2 Intel I350-T4 Placa Adaptadora De Rede De Servidor Ethernet",
+                  "Placa De Rede De Altura Total INTEL HP I210-T1 De Porta Única 1 Gb RJ-45 728562-001",
+                  "Usado para placa de interface de rede Gigabit de porta única Intel I210-T1 728562-001"]
         recusa = ["Placa de rede Intel I226-V 2.5G PCIe", "Intel X540-T2 10G", "Intel I350 SFP fibra",
                   "Adaptador USB Ethernet Intel I210", "Mini PC firewall 4x Intel I226",
-                  "Placa de rede Realtek RTL8111H PCIe"]
+                  "Placa de rede Realtek RTL8111H PCIe",
+                  # coleta 63 (08/12/2026): espelhos e suportes passavam como NIC
+                  "Blende de placa traseira I/O IO Shield para placa de rede Gigabit de porta única Intel I210",
+                  "Suporte de proteção para conector de E/S W IO para Intel I210 T1",
+                  "Io i/o escudo suporte em branco para intel i210 t1",
+                  "Placa de Bloqueio/Viseira (Bezel Baffle) para Placa de Rede Intel I210 T1",
+                  "IBM Intel I350-T4 ML2 Placa Adaptadora Ethernet De 4 Portas",
+                  "Intel I350AM2 para I350-T2 OCP3.0 Adaptador de rede Ethernet RJ45",
+                  "Placa Filha De Rede Dell Intel X540/I350 2x 10GbE 1GbE RJ-45"]
         for t in aceita:
             with self.subTest(t=t):
                 self.assertIsNotNone(self.classifica(t))

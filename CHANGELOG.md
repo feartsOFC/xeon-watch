@@ -2,6 +2,14 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.3.1] — 08/12/2026
+
+### Corrigido
+- A NIC mais barata do primeiro resumo com a categoria era um **espelho traseiro (IO shield)** de R$ 54 da AliExpress,
+  não uma placa. Espelhos, suportes e viseiras avulsos ficam de fora, e também as placas de encaixe próprio de servidor
+  (ML2, OCP, "placa filha"/rNDC), que não entram num slot PCIe comum.
+- Testes da NIC com títulos reais da Shopee e da AliExpress de 08/12 (7 recusados, 4 aceitos).
+
 ## [1.3.0] — 08/12/2026
 
 ### Novo
