@@ -307,10 +307,10 @@ def discord(texto=None, embeds=None):
 COR_LOJA = {"shopee": 0xEE4D2D, "kabum": 0x0060B1, "aliexpress": 0xE62E04}
 NOME_LOJA = {"shopee": "Shopee", "kabum": "KaBuM!", "aliexpress": "AliExpress"}
 COR_NEUTRA, COR_QUEDA, COR_CAPA = 0x4F545C, 0x2ECC71, 0x5865F2
-ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "ssd": "⚡", "hdd": "💽", "cooler": "❄️"}
+ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "ssd": "⚡", "hdd": "💽", "cooler": "❄️", "nic": "🔌"}
 AVULSAS = ("placa", "cpu", "ram", "ssd", "cooler")
 PECAS_TOTAL = AVULSAS + ("hdd",)
-ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "ssd": "SSD", "cooler": "cooler", "hdd": "HD"}
+ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "ssd": "SSD", "cooler": "cooler", "hdd": "HD", "nic": "NIC"}
 
 
 def total_servidor(con, exec_id):
@@ -346,15 +346,28 @@ def hd_por_tamanho(con, exec_id):
     return [por[k] for k in sorted(por)]
 
 
-def linhas_total(soma, hd, barato=None):
-    """Total sem e com o HD, um embaixo do outro (o HD é a peça mais cara e pode ficar para depois)."""
+def nic_opcional(con, exec_id):
+    """NIC Intel (opcional, 08/12/2026): fora do total; só entra na linha 'HD mais barato + NIC'. Brasil primeiro."""
+    return (melhores(con, exec_id, "nic", 1, True) or melhores(con, exec_id, "nic", 1, False) or [None])[0]
+
+
+def linhas_total(soma, hd, barato=None, nic=None):
+    """Total sem e com o HD, um embaixo do outro (o HD é a peça mais cara e pode ficar para depois).
+    A NIC Intel é opcional: aparece só somada ao HD mais barato."""
     if hd is None:
         return f"## 💻 Sem HD: {brl(soma)}\n💾 Com HD: — (sem oferta de HD nesta coleta)"
     sem = soma - hd["efetivo"]
     txt = f"## 💻 Sem HD: {brl(sem)}\n"
-    if barato and barato["efetivo"] < hd["efetivo"]:
+    if not barato or barato["efetivo"] >= hd["efetivo"]:
+        barato = None
+    if barato:
         txt += (f"## 💾 Com HD mais barato: {brl(sem + barato['efetivo'])}\n"
                 f"-# + {brl(barato['efetivo'])} do HD de {barato['detalhe']}\n")
+    if nic:
+        h = barato or hd
+        marca = "✈️ " if "importado" in nic["flags"] else ""
+        txt += (f"## 🔌 HD mais barato + NIC Intel: {brl(sem + h['efetivo'] + nic['efetivo'])}\n"
+                f"-# + {marca}{brl(nic['efetivo'])} da NIC (opcional) · [{_md(corta(nic['titulo'], 45))}]({nic['url']})\n")
     txt += (f"## 🗄️ Com HD melhor R$/TB: {brl(soma)}\n"
             f"-# + {brl(hd['efetivo'])} do HD de {hd['detalhe']}")
     return txt
@@ -495,7 +508,7 @@ def embeds_resumo(con, exec_id):
     soma, partes, faltam, importados, hd = total_servidor(con, exec_id)
     tam = hd_por_tamanho(con, exec_id)
     barato = min(tam, key=lambda o: o["efetivo"]) if tam else None
-    topo = (linhas_total(soma, hd, barato) + "\nPeças, sem frete: " + " + ".join(partes)
+    topo = (linhas_total(soma, hd, barato, nic_opcional(con, exec_id)) + "\nPeças, sem frete: " + " + ".join(partes)
             + (f"\n✈️ Sem oferta confiável no Brasil, entrou o importado estimado: {', '.join(importados)}" if importados else "")
             + (f"\n⚠️ **Faltou na soma:** {', '.join(faltam)}" if faltam else ""))
     for curto in (False, True):
@@ -587,6 +600,11 @@ def montar_resumo(con, exec_id):
     if tam:
         linhas.append("HD por tamanho 🇧🇷: " + " · ".join(f"{o['detalhe']} {brl(o['efetivo'])}" for o in tam))
     linhas.append(f"\n{sem}**Com HD: {brl(soma)}** (sem frete) = " + " + ".join(partes) + imp + falta)
+    nic = nic_opcional(con, exec_id)
+    if nic and tam:
+        h = min(tam, key=lambda o: o["efetivo"])
+        linhas.append(f"Opcional: HD mais barato + NIC Intel = {brl(soma - hd['efetivo'] + h['efetivo'] + nic['efetivo'])}"
+                      f" (NIC {brl(nic['efetivo'])})")
     return "\n".join(linhas)
 
 

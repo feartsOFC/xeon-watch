@@ -2,6 +2,15 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.3.0] — 08/12/2026
+
+### Novo
+- **Placa de rede Intel (opcional).** Categoria `nic` no `config.json`: i350 (T2/T4), i210 e similares de 1 GbE com
+  driver `igb`, na Shopee e na AliExpress. 2.5G (i225/i226), 10G, SFP, USB e mini PCs ficam de fora.
+- O resumo ganhou a linha **"HD mais barato + NIC Intel"**, com o preço e o link da NIC. A NIC fica **fora** dos
+  totais "Sem HD", "Com HD mais barato" e "Com HD melhor R$/TB", porque é uma compra opcional.
+- 4 testes a mais (26 no total): filtro de títulos da NIC, NIC fora do total, conta da linha nova e resumo com e sem NIC.
+
 ## [1.2.0] — 04/12/2026
 
 ### Mudou

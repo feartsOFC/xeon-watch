@@ -272,6 +272,35 @@
       ],
       "obs": "Exige torre com 4+ heatpipes (folga para os 120 W do 2680 v4). Na KaBuM o soquete e os heatpipes vêm da descrição do produto.",
       "socket_na_descricao": true
+    },
+    "nic": {
+      "nome": "Placa de rede Intel i350/i210 (opcional)",
+      "unidade": "nic",
+      "opcional": true,
+      "buscas": {
+        "shopee": [
+          "placa de rede intel i350",
+          "intel i350-t2",
+          "intel i350-t4",
+          "placa de rede intel i210"
+        ],
+        "aliexpress": [
+          "intel i350-t2 network adapter",
+          "intel i210-t1 network card"
+        ]
+      },
+      "incluir": [
+        "i350|i210|i340|82576|82580",
+        "placa de rede|rede|nic|ethernet|network|server adapter|lan|pci"
+      ],
+      "excluir": [
+        "i225|i226|x540|x550|x520|x710|82599",
+        "sfp|fibra|10 ?g|2[.,]5 ?g",
+        "usb|wi-?fi|wireless|m\\.2",
+        "notebook|switch|roteador|mini ?pc|soft ?router|firewall|placa mae|motherboard",
+        "kit com \\d|lote"
+      ],
+      "obs": "Opcional: fica fora do total do servidor e aparece só numa linha 'HD mais barato + NIC'. Só chips Intel 1 GbE de driver estável (igb). 2.5G (i225/i226) e 10G ficam de fora. Para o OPNsense de verdade, preferir a i350-T2/T4 (2 ou 4 portas). Usada de servidor é normal; na AliExpress há i350 falsificada."
     }
   },
   "ignorar_varias_capacidades": [

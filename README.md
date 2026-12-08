@@ -1,14 +1,14 @@
 # xeon-watch
 
-Observa o preço das peças de um servidor (placa X99 MR9A Pro Max, Xeon E5-2680 v4, 64 GB DDR4, SSD, HD ≥ 8 TB,
-cooler) em lojas brasileiras. Grava tudo num SQLite e avisa no Discord quando algo cai.
+Observa o preço das peças de um servidor (placa X99 MR9A Pro Max, Xeon E5-2680 v4, 64 GB DDR4, SSD, HD ≥ 4 TB,
+cooler e, como opcional, uma placa de rede Intel i350/i210) em lojas brasileiras. Grava tudo num SQLite e avisa no Discord quando algo cai.
 
 - **Lojas**: KaBuM (página pública de busca), Shopee e AliExpress (APIs de afiliado). O Mercado Livre saiu na
   v1.2.0: a API dele deixou de entregar as ofertas para apps de terceiros (403 `ResourceDeprecated`).
 - **Regras por categoria** em `config.json`: buscas por loja, regex de título obrigatório/proibido, faixa de preço.
   HD é comparado por **R$/TB**; anúncios com várias capacidades no mesmo título são ignorados.
 - **AliExpress com imposto estimado** (Remessa Conforme: II 20%/60% + ICMS 20%), porque a API vem sem imposto.
-- **Discord**: aviso de queda ≥ 3% e resumo diário em embeds (melhor de cada categoria e o total do servidor sem HD, com o HD mais barato e com o HD de melhor R$/TB; HD de 4 TB+ CMR SATA, com a opção mais barata de cada tamanho).
+- **Discord**: aviso de queda ≥ 3% e resumo diário em embeds (melhor de cada categoria e o total do servidor sem HD, com o HD mais barato, com o HD mais barato + NIC Intel opcional e com o HD de melhor R$/TB; HD de 4 TB+ CMR SATA, com a opção mais barata de cada tamanho).
 
 ## Uso
 

@@ -229,6 +229,51 @@ class TestTitulos(unittest.TestCase):
                 self.assertEqual(W.capacidade_hd(t), esperado)
 
 
+class TestNic(BancoTemp):
+    """NIC Intel opcional (08/12/2026): só chips 1 GbE de driver igb, fora do total do servidor."""
+
+    def classifica(self, titulo, loja="shopee"):
+        item = {"titulo": titulo, "preco": 150.0, "loja": loja, "id": "1"}
+        return W.classificar("nic", W.CFG["categorias"]["nic"], item, 5.5)
+
+    def test_titulos(self):
+        aceita = ["Placa de Rede Intel I350-T2 Dual Gigabit PCIe", "Intel i210-T1 Gigabit Network Adapter",
+                  "Placa de rede Intel I350-T4 4 portas servidor usada"]
+        recusa = ["Placa de rede Intel I226-V 2.5G PCIe", "Intel X540-T2 10G", "Intel I350 SFP fibra",
+                  "Adaptador USB Ethernet Intel I210", "Mini PC firewall 4x Intel I226",
+                  "Placa de rede Realtek RTL8111H PCIe"]
+        for t in aceita:
+            with self.subTest(t=t):
+                self.assertIsNotNone(self.classifica(t))
+        for t in recusa:
+            with self.subTest(t=t):
+                self.assertIsNone(self.classifica(t))
+
+    def test_fora_do_total(self):
+        self.assertNotIn("nic", W.PECAS_TOTAL)
+        self.assertNotIn("nic", W.AVULSAS)
+
+    def test_linha_hd_mais_barato_mais_nic(self):
+        hd = {"efetivo": 1500.0, "detalhe": "16 TB"}
+        barato = {"efetivo": 600.0, "detalhe": "4 TB"}
+        nic = {"efetivo": 120.0, "flags": "", "titulo": "Intel I350-T2", "url": "https://exemplo/nic"}
+        txt = W.linhas_total(4500.0, hd, barato, nic)
+        self.assertIn("HD mais barato + NIC Intel: " + W.brl(3000 + 600 + 120), txt)
+        self.assertIn("Com HD melhor R$/TB: " + W.brl(4500), txt)
+        # sem HD mais barato que o melhor R$/TB, a NIC soma no próprio HD
+        self.assertIn(W.brl(3000 + 1500 + 120), W.linhas_total(4500.0, hd, None, nic))
+        self.assertNotIn("NIC", W.linhas_total(4500.0, hd, barato, None))
+
+    def test_resumo_com_e_sem_nic(self):
+        con, eid = self.execucao("usd=5.5", [("nic", "shopee", 130.0, "")])
+        self.assertEqual(W.nic_opcional(con, eid)["efetivo"], 130.0)
+        W.embeds_resumo(con, eid)
+        W.montar_resumo(con, eid)
+        con2, eid2 = self.execucao("usd=5.5")
+        self.assertIsNone(W.nic_opcional(con2, eid2))
+        W.embeds_resumo(con2, eid2)
+
+
 class TestConfig(unittest.TestCase):
     def test_categorias_validas(self):
         lojas = set(W.LOJAS)
