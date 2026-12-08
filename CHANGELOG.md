@@ -2,6 +2,20 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.3.2] — 08/12/2026
+
+### Novo
+- 13 testes a mais (39 no total), sem mudança no programa:
+  - **Imposto estimado da AliExpress**: faixa de 20% até US$ 50, faixa de 60% − US$ 20 acima, ICMS por dentro, o
+    dólar mudando a faixa, custo nunca menor que o preço, e oferta da AliExpress/com faixa de preços fora do ranking 🇧🇷.
+  - **Aviso de queda de preço** pelo caminho real da coleta: 1ª coleta só grava o mínimo; queda acima de 3% avisa
+    (com "−5,0%" e o preço anterior); queda pequena atualiza o mínimo sem avisar; alta não mexe no mínimo; importado
+    mais barato não avisa nem vira mínimo; `--sem-discord` grava sem mandar.
+
+### Observação
+- Os testes deixam registrado que quedas pequenas seguidas (ex.: 2% por coleta) atualizam o mínimo e **nunca** geram
+  aviso, mesmo somando 10%. É o comportamento atual, não foi mudado.
+
 ## [1.3.1] — 08/12/2026
 
 ### Corrigido

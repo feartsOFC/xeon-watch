@@ -4,7 +4,8 @@
 
 Cobrem o que já deu problema: coleta zerada por falta de DNS (01/12/2026), aviso repetido no Discord, o resumo das
 22h quebrando com o campo obs 'usd=… sem=…' (03/12/2026), aviso de loja vazia por uma falha passageira da Shopee
-(04/12/2026), a saída do Mercado Livre (04/12/2026) e a leitura de capacidade dos títulos.
+(04/12/2026), a saída do Mercado Livre (04/12/2026), a leitura de capacidade dos títulos, a NIC opcional
+(08/12/2026), o imposto estimado da AliExpress e o aviso de queda de preço.
 """
 import importlib.util
 import json
@@ -285,6 +286,119 @@ class TestNic(BancoTemp):
         con2, eid2 = self.execucao("usd=5.5")
         self.assertIsNone(W.nic_opcional(con2, eid2))
         W.embeds_resumo(con2, eid2)
+
+
+class TestImposto(unittest.TestCase):
+    """Remessa Conforme estimada (config "importacao": II 20% até US$ 50, 60% − US$ 20 acima, ICMS 20% por dentro).
+    Os números esperados foram calculados à mão; se o config mudar, o teste avisa."""
+
+    def setUp(self):
+        self.assertEqual(W.CFG["importacao"], {**W.CFG["importacao"], "icms": 0.2, "ii_ate_50_usd": 0.2,
+                                               "ii_acima_50_usd": 0.6, "deducao_usd_acima_50": 20})
+
+    def test_ate_50_dolares(self):
+        self.assertAlmostEqual(W.custo_importado(100.0, 5.0), 150.0)    # US$ 20: (100 + 20) / 0,8
+
+    def test_exatamente_50_dolares_e_faixa_de_baixo(self):
+        self.assertAlmostEqual(W.custo_importado(250.0, 5.0), 375.0)    # (250 + 50) / 0,8
+
+    def test_acima_de_50_dolares(self):
+        self.assertAlmostEqual(W.custo_importado(255.0, 5.0), 385.0)    # (255 + 153 − 100) / 0,8
+        self.assertAlmostEqual(W.custo_importado(500.0, 5.0), 875.0)    # (500 + 300 − 100) / 0,8
+
+    def test_dolar_muda_a_faixa(self):
+        # o mesmo R$ 280 é US$ 56 com dólar a 5 (faixa de 60%) e US$ 46,7 com dólar a 6 (faixa de 20%)
+        self.assertAlmostEqual(W.custo_importado(280.0, 5.0), (280 + 168 - 100) / 0.8)
+        self.assertAlmostEqual(W.custo_importado(280.0, 6.0), (280 + 56) / 0.8)
+
+    def test_nunca_menor_que_o_preco(self):
+        for preco in (1.0, 50.0, 260.0, 1000.0, 5000.0):
+            with self.subTest(preco=preco):
+                self.assertGreater(W.custo_importado(preco, 5.5), preco)
+
+    def test_classificar_aliexpress_usa_o_imposto(self):
+        cat = {"incluir": ["xeon"], "unidade": "cpu"}
+        o = W.classificar("cpu", cat, {"titulo": "Xeon E5 2680 v4", "preco": 100.0, "loja": "aliexpress", "id": "1"}, 5.0)
+        self.assertEqual(o["efetivo"], 150.0)
+        self.assertIn("importado", o["flags"])
+        self.assertIn("variacao_mais_barata", o["flags"])
+        self.assertFalse(W.confiavel(o))
+
+    def test_classificar_nacional_sem_imposto_e_faixa_de_precos(self):
+        cat = {"incluir": ["xeon"], "unidade": "cpu"}
+        item = {"titulo": "Xeon E5 2680 v4", "preco": 100.0, "loja": "shopee", "id": "1"}
+        o = W.classificar("cpu", cat, item, 5.0)
+        self.assertEqual(o["efetivo"], 100.0)
+        self.assertTrue(W.confiavel(o))
+        self.assertFalse(W.confiavel(W.classificar("cpu", cat, dict(item, preco_max=150.0), 5.0)))   # faixa → fora do 🇧🇷
+        self.assertTrue(W.confiavel(W.classificar("cpu", cat, dict(item, preco_max=101.0), 5.0)))    # até 2% é o mesmo preço
+
+
+class TestQueda(BancoTemp):
+    """Aviso "📉 Novo menor preço": só ofertas 🇧🇷, só queda acima de alerta_queda_minima (3%) sobre o menor já visto."""
+
+    CAT = {"cpu": {"nome": "Xeon E5-2680 v4", "unidade": "cpu", "incluir": ["xeon"], "buscas": {"shopee": ["xeon"]}}}
+
+    def setUp(self):
+        super().setUp()
+        cfg = dict(W.CFG, categorias=self.CAT, alerta_queda_minima=0.03)
+        self.p2 = mock.patch.object(W, "CFG", cfg)
+        self.p2.start()
+        self.n = 0
+
+    def tearDown(self):
+        self.p2.stop()
+        super().tearDown()
+
+    def coleta(self, *ofertas, enviar=True):
+        """ofertas = (loja, preço); grava uma coleta pelo caminho real (gravar_e_avisar) e devolve os embeds de queda."""
+        self.n += 1
+        brutos = [{"titulo": "Xeon E5 2680 v4", "preco": p, "loja": loja, "id": f"{loja}{self.n}{i}", "busca": "xeon",
+                   "vendas": 1, "vendedor": "v", "url": "https://exemplo/x"} for i, (loja, p) in enumerate(ofertas)]
+        buscas = {"shopee": {"xeon": ["cpu"]}, "aliexpress": {"xeon": ["cpu"]}, "kabum": {}}
+        antes = len(self.enviados)
+        W.gravar_e_avisar(buscas, brutos, f"2026-12-08T{10 + self.n:02d}:00:00-03:00", 5.0, False, enviar, [])
+        return [e for envio in self.enviados[antes:] for e in envio]
+
+    def minimo(self):
+        return W.abrir_db().execute("SELECT valor_un, loja FROM minimos WHERE cat='cpu'").fetchone()
+
+    def test_primeira_coleta_grava_minimo_sem_avisar(self):
+        self.assertEqual(self.coleta(("shopee", 100.0)), [])
+        self.assertEqual(self.minimo(), (100.0, "shopee"))
+
+    def test_queda_acima_de_3_porcento_avisa(self):
+        self.coleta(("shopee", 100.0))
+        alertas = self.coleta(("shopee", 95.0))
+        self.assertEqual(len(alertas), 1)
+        self.assertIn("Novo menor preço", alertas[0]["title"])
+        campos = {f["name"]: f["value"] for f in alertas[0]["fields"]}
+        self.assertEqual(campos["Queda"], "**−5,0%**")
+        self.assertIn(W.brl(100.0), campos["Antes"])
+        self.assertEqual(self.minimo()[0], 95.0)
+
+    def test_queda_pequena_atualiza_minimo_sem_avisar(self):
+        self.coleta(("shopee", 100.0))
+        self.assertEqual(self.coleta(("shopee", 98.0)), [])   # −2%
+        self.assertEqual(self.minimo()[0], 98.0)
+        # o próximo aviso compara com o mínimo novo (98), não com o antigo (100)
+        self.assertEqual(self.coleta(("shopee", 96.0)), [])   # −2,04% sobre 98
+        self.assertEqual(len(self.coleta(("shopee", 92.0))), 1)
+
+    def test_preco_subindo_nao_mexe_no_minimo(self):
+        self.coleta(("shopee", 100.0))
+        self.assertEqual(self.coleta(("shopee", 130.0)), [])
+        self.assertEqual(self.minimo()[0], 100.0)
+
+    def test_importado_mais_barato_nao_avisa_nem_vira_minimo(self):
+        self.coleta(("shopee", 100.0))
+        self.assertEqual(self.coleta(("shopee", 100.0), ("aliexpress", 20.0)), [])   # ✈️ R$ 30 c/ imposto
+        self.assertEqual(self.minimo(), (100.0, "shopee"))
+
+    def test_sem_enviar_grava_mas_nao_manda(self):
+        self.coleta(("shopee", 100.0))
+        self.assertEqual(self.coleta(("shopee", 80.0), enviar=False), [])
+        self.assertEqual(self.minimo()[0], 80.0)
 
 
 class TestConfig(unittest.TestCase):
