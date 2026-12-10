@@ -134,60 +134,6 @@
         "lrdimm"
       ]
     },
-    "ssd": {
-      "nome": "SSD ~500 GB com cache DRAM (marca conhecida)",
-      "unidade": "ssd",
-      "buscas": {
-        "shopee": [
-          "ssd samsung 970 evo plus 500gb",
-          "ssd samsung 870 evo 500gb",
-          "ssd kingston kc3000 512gb",
-          "ssd crucial mx500 500gb",
-          "ssd wd red sn700 500gb",
-          "ssd samsung pm9a1 512gb"
-        ],
-        "kabum": [
-          "ssd-samsung-970-evo-plus",
-          "ssd-samsung-870-evo",
-          "ssd-kingston-kc3000",
-          "ssd-crucial-mx500",
-          "ssd-crucial-t500",
-          "ssd-wd-red"
-        ],
-        "aliexpress": [
-          "samsung pm9a1 512gb",
-          "samsung 970 evo plus 500gb"
-        ]
-      },
-      "incluir": [
-        "ssd|nvme|m\\.2",
-        "480 ?gb|500 ?gb|512 ?gb",
-        "970 ?evo ?plus|970 ?pro|980 ?pro|990 ?pro|870 ?evo|860 ?evo|860 ?pro|pm9a1|pm981|pm883|pm893|pm897|sn700|red sa500|sa500|sn750|sn850|kc3000|fury renegade|kc600|dc600m|dc500m|mx500|\\bt500\\b|p5 ?plus|platinum p41|\\bp41\\b|\\bp31\\b|firecuda 530|ironwolf 525|mp600 pro|s4510|s4520|micron 5300|micron 5400"
-      ],
-      "excluir": [
-        "externo",
-        "case",
-        "gaveta",
-        "adaptador",
-        "enclosure",
-        "dissipador",
-        "notebook completo",
-        "portatil",
-        "usado",
-        "sn770",
-        "sn580",
-        "\\bnv[123]\\b",
-        "a400",
-        "\\bp3\\b",
-        "bx500",
-        "990 ?evo",
-        "980(?! ?pro)",
-        "qvo",
-        "falsificado",
-        "replica"
-      ],
-      "obs": "Só linhas com cache DRAM de marcas conhecidas (lista no 3º 'incluir'): Samsung 970 EVO Plus/870 EVO/980 PRO/PM9A1/PM883/PM893, Kingston KC3000/KC600/Fury Renegade/DC600M, Crucial MX500/T500/P5 Plus, WD Red SN700/SA500/SN850, SK hynix P41/P31, Seagate FireCuda 530/IronWolf 525, Intel S4510, Micron 5300/5400. Linhas sem DRAM (NV1-3, A400, SN770, SN580, P3, BX500, 980, 990 EVO, QVO) ficam de fora. AliExpress: Samsung barato tem risco de falsificação (ou OEM PM9A1 sem garantia)."
-    },
     "hdd": {
       "nome": "HD para servidor/NAS (CMR, 24x7, 4 TB+)",
       "unidade": "por_tb",
@@ -307,7 +253,6 @@
   },
   "ignorar_varias_capacidades": [
     "ram",
-    "ssd",
     "hdd"
   ]
 }

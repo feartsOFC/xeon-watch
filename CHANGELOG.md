@@ -2,6 +2,17 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.4.0] — 10/12/2026
+
+### Mudou
+- **SSD saiu da busca.** Já temos um SSD M.2 de 512 GB para o servidor, então a categoria `ssd` foi removida do
+  `config.json` (buscas na KaBuM, Shopee e AliExpress) e o SSD não entra mais no total do servidor nem no resumo do
+  Discord. O total "Sem HD" agora é placa + CPU + 64 GB + cooler.
+- O histórico de preços do SSD continua no banco; só não é mais coletado nem mostrado.
+
+### Novo
+- Teste que garante que o SSD não volta à busca nem ao total (40 testes no total).
+
 ## [1.3.2] — 08/12/2026
 
 ### Novo

@@ -1,7 +1,7 @@
 # Instalar o xeon-watch
 
 Acompanha o preço de uma lista de peças (aqui, as do próximo servidor: placa X99, Xeon E5-2680 v4, 64 GB ECC,
-SSD, HD e cooler) em lojas brasileiras, guarda o histórico num SQLite e avisa no Discord quando aparece um preço
+HD e cooler) em lojas brasileiras, guarda o histórico num SQLite e avisa no Discord quando aparece um preço
 menor que o menor já visto. Duas vezes por dia manda também um resumo com o total do servidor.
 
 ![Exemplo do aviso no Discord](img/aviso-queda.png)
@@ -44,7 +44,7 @@ sudo cp extras/logrotate-xeon-watch /etc/logrotate.d/xeon-watch
 
 Tudo fica no `config.json`, em `categorias`. Cada peça tem:
 
-- `nome` e `unidade`: preço do item (`kit`, `placa`, `cpu`, `ssd`, `cooler`), `por_gb` (RAM, comparada pelo
+- `nome` e `unidade`: preço do item (`kit`, `placa`, `cpu`, `cooler`), `por_gb` (RAM, comparada pelo
   conjunto de 64 GB) ou `por_tb` (HD, ranking por R$/TB);
 - `buscas` por loja (o texto pesquisado em cada uma);
 - regras de título (expressões em minúsculas e sem acento) para aceitar só o anúncio certo e descartar o resto

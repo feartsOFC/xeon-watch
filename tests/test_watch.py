@@ -267,6 +267,14 @@ class TestNic(BancoTemp):
         self.assertNotIn("nic", W.PECAS_TOTAL)
         self.assertNotIn("nic", W.AVULSAS)
 
+    def test_ssd_fora_da_busca(self):
+        """10/12/2026: o SSD (M.2 de 512 GB) já foi conseguido; não é buscado nem entra no total."""
+        self.assertNotIn("ssd", W.CFG["categorias"])
+        self.assertNotIn("ssd", W.PECAS_TOTAL)
+        self.assertNotIn("ssd", W.CFG.get("ignorar_varias_capacidades", []))
+        for loja, slugs in W.montar_buscas(W.CFG["categorias"]).items():
+            self.assertFalse(any("ssd" in str(s).lower() for s in slugs), loja)
+
     def test_linha_hd_mais_barato_mais_nic(self):
         hd = {"efetivo": 1500.0, "detalhe": "16 TB"}
         barato = {"efetivo": 600.0, "detalhe": "4 TB"}

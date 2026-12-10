@@ -1,4 +1,4 @@
-# xeon-watch: preços do servidor Xeon (placa MR9A Pro Max, 2680 v4, 64 GB, SSD, HD, cooler).
+# xeon-watch: preços do servidor Xeon (placa MR9A Pro Max, 2680 v4, 64 GB, HD, cooler).
 # Horários longe das coletas da plataforma (6h/18h Shopee, 6h30/18h30 AliExpress) para não disputar cota.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

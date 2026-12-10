@@ -1,6 +1,6 @@
 # xeon-watch
 
-Observa o preço das peças de um servidor (placa X99 MR9A Pro Max, Xeon E5-2680 v4, 64 GB DDR4, SSD, HD ≥ 4 TB,
+Observa o preço das peças de um servidor (placa X99 MR9A Pro Max, Xeon E5-2680 v4, 64 GB DDR4, HD ≥ 4 TB,
 cooler e, como opcional, uma placa de rede Intel i350/i210) em lojas brasileiras. Grava tudo num SQLite e avisa no Discord quando algo cai.
 
 - **Lojas**: KaBuM (página pública de busca), Shopee e AliExpress (APIs de afiliado). O Mercado Livre saiu na
