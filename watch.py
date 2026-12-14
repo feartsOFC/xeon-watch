@@ -11,6 +11,7 @@ Uso:
   watch.py relatorio [--discord]                mostra o melhor de cada categoria
 """
 import json, os, re, sqlite3, subprocess, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -44,14 +45,21 @@ def rodar_api(servico, script, queries):
     cmd = ["docker", "compose", "run", "--rm", "--no-deps", "-T",
            "-e", "XW_QUERIES=" + json.dumps(queries, ensure_ascii=False),
            "-v", f"{BASE}/{script}:/app/{script}:ro", servico, script]
-    p = subprocess.run(cmd, cwd=PLAT, capture_output=True, text=True, timeout=1800)
-    for linha in p.stderr.splitlines():
-        if "[" in linha and "erro" in linha:
+    try:
+        p = subprocess.run(cmd, cwd=PLAT, capture_output=True, text=True, timeout=API_TIMEOUT_S)
+        stdout, stderr = p.stdout, p.stderr
+    except subprocess.TimeoutExpired as e:  # antes derrubava a coleta inteira; agora fica com o que já veio
+        para_txt = lambda b: (b.decode("utf-8", "ignore") if isinstance(b, bytes) else b) or ""
+        stdout, stderr = para_txt(e.stdout), para_txt(e.stderr)
+        log(f"[{servico}] passou de {API_TIMEOUT_S // 60} min; uso o que chegou até aqui")
+        p = None
+    for linha in stderr.splitlines():
+        if "[" in linha and ("erro" in linha or "aviso" in linha):
             log(linha.strip())
-    if p.returncode != 0:
-        log(f"[{servico}] saiu com código {p.returncode}: {p.stderr.strip()[-300:]}")
+    if p is not None and p.returncode != 0:
+        log(f"[{servico}] saiu com código {p.returncode}: {stderr.strip()[-300:]}")
     out = []
-    for linha in p.stdout.splitlines():
+    for linha in stdout.splitlines():
         if linha.startswith("{"):
             try:
                 out.append(json.loads(linha))
@@ -607,6 +615,7 @@ def montar_resumo(con, exec_id):
 
 
 # ---------------------------------------------------------------- comandos
+API_TIMEOUT_S = 3600  # Shopee com rajada de erros + segunda rodada de 5 min (v1.5.0) pode passar dos 30 min
 RETENTAR_S = 1800   # coleta zerada (ex.: DNS fora, 01/12 11h) → tenta de novo uma vez depois disso
 AVISOS = os.path.join(BASE, "data", "avisos.json")
 
@@ -692,17 +701,33 @@ def avisar_vazias(vazias, todas, enviar, anteriores=None):
     os.replace(tmp, AVISOS)
 
 
-def buscar_todas(buscas):
+def buscar_kabum(buscas_kabum):
     brutos = []
-    brutos += rodar_api("shopee_collector", "fetch_shopee.py", list(buscas["shopee"]))
-    brutos += rodar_api("aliexpress_collector", "fetch_ali.py", list(buscas["aliexpress"]))
-    for slug in buscas["kabum"]:
-        sock = any(CFG["categorias"][c].get("socket_na_descricao") for c in buscas["kabum"][slug])
+    for slug in buscas_kabum:
+        sock = any(CFG["categorias"][c].get("socket_na_descricao") for c in buscas_kabum[slug])
         try:
             brutos += kabum(slug, sock)
         except Exception as e:
             log(f"[kabum] erro em '{slug}': {e}")
         time.sleep(4)
+    return brutos
+
+
+def buscar_todas(buscas):
+    """As três lojas ao mesmo tempo (APIs e sites diferentes, cada uma com o próprio ritmo) — v1.5.0, 14/12/2026:
+    antes a AliExpress e a KaBuM esperavam a Shopee terminar (~1,5 min a mais por coleta). A ordem dos resultados
+    continua Shopee → AliExpress → KaBuM. Erro inesperado numa loja não derruba as outras."""
+    tarefas = [("shopee", lambda: rodar_api("shopee_collector", "fetch_shopee.py", list(buscas["shopee"]))),
+               ("aliexpress", lambda: rodar_api("aliexpress_collector", "fetch_ali.py", list(buscas["aliexpress"]))),
+               ("kabum", lambda: buscar_kabum(buscas["kabum"]))]
+    brutos = []
+    with ThreadPoolExecutor(max_workers=len(tarefas)) as ex:
+        futuros = [(loja, ex.submit(f)) for loja, f in tarefas]
+        for loja, fut in futuros:
+            try:
+                brutos += fut.result()
+            except Exception as e:
+                log(f"[{loja}] erro inesperado: {e}")
     return brutos
 
 

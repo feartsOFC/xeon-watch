@@ -4,7 +4,7 @@
 
 Cobrem o que já deu problema: coleta zerada por falta de DNS (01/12/2026), aviso repetido no Discord, o resumo das
 22h quebrando com o campo obs 'usd=… sem=…' (03/12/2026), aviso de loja vazia por uma falha passageira da Shopee
-(04/12/2026), a saída do Mercado Livre (04/12/2026), a leitura de capacidade dos títulos, a NIC opcional
+(04/12/2026), a Shopee inteira de fora por uma rajada no começo (14/12/2026), a saída do Mercado Livre (04/12/2026), a leitura de capacidade dos títulos, a NIC opcional
 (08/12/2026), o imposto estimado da AliExpress e o aviso de queda de preço.
 """
 import importlib.util
@@ -420,3 +420,82 @@ class TestConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def carregar_fetch_shopee():
+    spec = importlib.util.spec_from_file_location("fetch_shopee_teste", os.path.join(RAIZ, "fetch_shopee.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)   # sem client/saapi: a parte que fala com a API só roda como __main__
+    return m
+
+
+FS = carregar_fetch_shopee()
+
+
+class TestShopeeSegundaRodada(unittest.TestCase):
+    """v1.5.0 (14/12/2026): às 11h as 3 primeiras buscas falhavam e a Shopee inteira ficava de fora."""
+
+    def rodar(self, falhas_por_busca, queries):
+        import io
+        tentativas, saida, dormiu, err = {}, [], [], io.StringIO()
+
+        def buscar(q):
+            tentativas[q] = tentativas.get(q, 0) + 1
+            if tentativas[q] <= falhas_por_busca.get(q, 0):
+                raise BaseException("error [10000]: System Error")   # SaAPIError herda de BaseException
+            return [{"itemId": 1, "productName": q, "priceMin": "10"}]
+
+        pend = FS.coletar(buscar, queries, dormir=dormiu.append, emitir=lambda l, flush=False: saida.append(json.loads(l)),
+                          err=err)
+        return pend, [o["busca"] for o in saida], dormiu, tentativas, err.getvalue()
+
+    def test_tudo_certo_sem_segunda_rodada(self):
+        pend, ok, dormiu, _, _ = self.rodar({}, ["a", "b"])
+        self.assertEqual((pend, ok), ([], ["a", "b"]))
+        self.assertNotIn(FS.SEGUNDA_RODADA_S, dormiu)
+
+    def test_rajada_no_comeco_recupera_tudo(self):
+        # a, b, c falham 2× cada → para a rodada; na segunda rodada (5 min depois) tudo responde
+        pend, ok, dormiu, tent, err = self.rodar({"a": 2, "b": 2, "c": 2}, ["a", "b", "c", "d", "e"])
+        self.assertEqual(pend, [])
+        self.assertEqual(sorted(ok), ["a", "b", "c", "d", "e"])
+        self.assertEqual(tent["d"], 1)                       # d e e não foram tentadas na 1ª rodada
+        self.assertEqual(dormiu.count(FS.SEGUNDA_RODADA_S), 1)
+        self.assertIn("pulando o resto da rodada (d em diante)", err)
+
+    def test_falha_isolada_volta_no_fim(self):
+        pend, ok, _, tent, _ = self.rodar({"b": 2}, ["a", "b", "c"])
+        self.assertEqual((pend, ok), ([], ["a", "c", "b"]))
+        self.assertEqual(tent["b"], 3)
+
+    def test_shopee_fora_desiste_depois_da_segunda(self):
+        q = ["a", "b", "c", "d"]
+        pend, ok, dormiu, tent, err = self.rodar({x: 99 for x in q}, q)
+        self.assertEqual((pend, ok), (q, []))
+        self.assertEqual(dormiu.count(FS.SEGUNDA_RODADA_S), 1)   # uma segunda rodada só
+        self.assertNotIn("d", tent)                               # 3 falhas seguidas também na segunda rodada
+        self.assertIn("depois da segunda rodada", err)
+
+    def test_ctrl_c_nao_vira_falha(self):
+        def buscar(q):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            FS.coletar(buscar, ["a"], dormir=lambda s: None, emitir=lambda *a, **k: None)
+
+
+class TestLojasEmParalelo(unittest.TestCase):
+    def test_ordem_e_erro_isolado(self):
+        def api(servico, script, queries):
+            if servico == "aliexpress_collector":
+                raise RuntimeError("quebrou")
+            return [{"loja": "shopee", "busca": q} for q in queries]
+        with mock.patch.object(W, "rodar_api", api), \
+                mock.patch.object(W, "buscar_kabum", lambda b: [{"loja": "kabum", "busca": s} for s in b]):
+            r = W.buscar_todas({"shopee": {"x": ["cpu"]}, "aliexpress": {"y": ["cpu"]}, "kabum": {"z": ["cpu"]}})
+        self.assertEqual([o["loja"] for o in r], ["shopee", "kabum"])
+
+    def test_timeout_fica_com_o_que_chegou(self):
+        linha = json.dumps({"loja": "shopee", "busca": "x", "id": "1"})
+        erro = W.subprocess.TimeoutExpired(["docker"], 1, output=(linha + "\n").encode(), stderr=b"")
+        with mock.patch.object(W.subprocess, "run", side_effect=erro), mock.patch.object(W.os.path, "isdir", lambda p: True):
+            self.assertEqual(W.rodar_api("shopee_collector", "fetch_shopee.py", ["x"]), [json.loads(linha)])

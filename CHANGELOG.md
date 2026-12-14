@@ -2,6 +2,22 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.5.0] — 14/12/2026
+
+### Mudou
+- **Shopee com segunda rodada.** Quando a API da Shopee responde "System Error" em rajada, o que falhou ou ficou de
+  fora volta numa segunda rodada 5 minutos depois (uma vez só). Antes, se as 3 primeiras buscas falhavam, a Shopee
+  inteira ficava fora daquela coleta — aconteceu em 4 das 7 coletas das 11h entre 07 e 13/12.
+- **As três lojas são consultadas ao mesmo tempo** (Shopee, AliExpress e KaBuM). Antes a AliExpress e a KaBuM
+  esperavam a Shopee terminar; a coleta fica ~1,5 min mais curta. Um erro inesperado numa loja não derruba as outras.
+
+### Corrigido
+- Uma loja que passasse do tempo limite derrubava a coleta inteira com erro. Agora o limite é de 60 min (a segunda
+  rodada pode passar dos 30 min antigos) e, se estourar, a coleta segue com o que já chegou.
+
+### Novo
+- 7 testes (47 no total): segunda rodada da Shopee, Ctrl+C, lojas em paralelo e tempo limite.
+
 ## [1.4.0] — 10/12/2026
 
 ### Mudou
