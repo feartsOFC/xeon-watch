@@ -69,7 +69,8 @@ def rodar_api(servico, script, queries):
 
 
 def marcas_descricao(texto):
-    """Marca no título o que só aparece na descrição: soquete 2011 e número de heatpipes."""
+    """Marca no título o que só aparece na descrição: soquete 2011 e heatpipes (cooler), baia de HD e altura
+    máxima do cooler (gabinete)."""
     desc = norm(re.sub(r"<[^>]+>", " ", texto or ""))
     m = ""
     if "2011" in desc:
@@ -77,6 +78,12 @@ def marcas_descricao(texto):
     hp = re.search(r"\b(\d{1,2})\s*(?:x\s*)?(?:heat\s*-?\s*pipes?|tubos de calor|tubos de cobre)", desc)
     if hp:
         m += f" [{hp.group(1)}hp na descricao]"
+    if re.search(r"(baias?|hdds?|hds?|discos?)\b[^.;]{0,25}\b3[.,]5|\b3[.,]5\s*(\"|''|”|pol\w*)?\s*(hdds?|hds?)\b", desc):
+        m += " [baia 3,5 na descricao]"
+    alt = (re.search(r"altura max\w*\.? (?:do |para |de )*(?:air )?cooler[^0-9]{0,30}(\d{3})\s*mm", desc)
+           or re.search(r"cpu coolers? de ate (\d{3})\s*mm|cooler de cpu de (\d{3})\s*mm", desc))
+    if alt:
+        m += f" [cooler ate {next(g for g in alt.groups() if g)}mm na descricao]"
     return m
 
 
@@ -167,6 +174,8 @@ def classificar(cat_id, cat, item, usd):
             caps = {c for c in caps if c[0] in ("4", "8", "16", "32", "64")}
             if re.search(r"\d\s*x\s*\d+\s*gb", t):
                 caps = set()
+        if cat_id == "ssd512":  # "SATA 6Gb/s" não é capacidade
+            caps = {c for c in caps if c[1] == "tb" or int(c[0]) >= 60}
         if len(caps) > 1:
             return None
     flags = []
@@ -313,14 +322,15 @@ def discord(texto=None, embeds=None):
 COR_LOJA = {"shopee": 0xEE4D2D, "kabum": 0x0060B1, "aliexpress": 0xE62E04}
 NOME_LOJA = {"shopee": "Shopee", "kabum": "KaBuM!", "aliexpress": "AliExpress"}
 COR_NEUTRA, COR_QUEDA, COR_CAPA = 0x4F545C, 0x2ECC71, 0x5865F2
-ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "hdd": "💽", "cooler": "❄️", "nic": "🔌"}
-AVULSAS = ("placa", "cpu", "ram", "cooler")  # SSD saiu em 10/12/2026: já temos um M.2 de 512 GB
+ICONE = {"kit": "📦", "placa": "🧩", "cpu": "🧠", "ram": "🧮", "ssd512": "💿", "hdd": "💽", "cooler": "❄️", "fonte": "⚡", "gabinete": "🗄️", "nic": "🔌"}
+# ssd512 (29/12/2026) é categoria nova, sem exigir DRAM; a antiga "ssd" (com DRAM, até 10/12) fica só no histórico
+AVULSAS = ("placa", "cpu", "ram", "ssd512", "cooler", "fonte", "gabinete")
 PECAS_TOTAL = AVULSAS + ("hdd",)
-ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "cooler": "cooler", "hdd": "HD", "nic": "NIC"}
+ROTULO = {"placa": "placa", "cpu": "CPU", "ram": "64 GB", "ssd512": "SSD", "cooler": "cooler", "fonte": "fonte", "gabinete": "gabinete", "hdd": "HD", "nic": "NIC"}
 
 
 def total_servidor(con, exec_id):
-    """Servidor completo (placa+CPU+64 GB+cooler+HD; SSD já temos): melhor do Brasil; sem oferta BR, usa o importado estimado."""
+    """Servidor completo (placa+CPU+64 GB+SSD+cooler+fonte+gabinete+HD): melhor do Brasil; sem oferta BR, usa o importado estimado."""
     soma, partes, faltam, importados, hd = 0.0, [], [], [], None
     for cid in PECAS_TOTAL:
         un = CFG["categorias"][cid]["unidade"]

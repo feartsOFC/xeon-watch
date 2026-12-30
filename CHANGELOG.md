@@ -2,6 +2,24 @@
 
 Formato: [SemVer](https://semver.org/lang/pt-BR/). Mais nova em cima.
 
+## [1.6.0] — 29/12/2026
+
+### Novo
+- **Fonte, gabinete e SSD entram na busca e no total do servidor.**
+  - SSD: 480 a 512 GB, SATA 2,5" ou M.2 2280, novo e de marca conhecida, **sem exigir cache DRAM** (KaBuM e Shopee).
+    É uma categoria nova: o menor preço do SSD antigo, que exigia DRAM, não é comparado com ele.
+  - Fonte: 550 a 750 W, 80 Plus Bronze ou melhor, nova e de marca conhecida (KaBuM e Shopee).
+  - Gabinete: ATX, com ventoinhas ou frente mesh e baia de 3,5" confirmada na descrição (só KaBuM). Quem declara
+    menos de 155 mm de altura para o cooler fica de fora.
+- 5 testes (52 no total).
+
+### Mudou
+- O total "Sem HD" agora é placa + CPU + 64 GB + SSD + cooler + fonte + gabinete, então sobe em relação às coletas antigas.
+  Placa de vídeo fica fora: a instalação será headless ou com uma placa emprestada.
+
+### Corrigido
+- Um ventilador de VRM de ~R$ 46 "para MR9A Pro Max" passava por placa-mãe e deixava o total baixo demais.
+
 ## [1.5.0] — 14/12/2026
 
 ### Mudou

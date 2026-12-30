@@ -267,13 +267,19 @@ class TestNic(BancoTemp):
         self.assertNotIn("nic", W.PECAS_TOTAL)
         self.assertNotIn("nic", W.AVULSAS)
 
-    def test_ssd_fora_da_busca(self):
-        """10/12/2026: o SSD (M.2 de 512 GB) já foi conseguido; não é buscado nem entra no total."""
+    def test_ssd_sem_exigir_dram(self):
+        """29/12/2026: SSD de ~512 GB de volta, sem exigir DRAM, com id novo (o mínimo antigo era de SSD com DRAM)."""
         self.assertNotIn("ssd", W.CFG["categorias"])
-        self.assertNotIn("ssd", W.PECAS_TOTAL)
-        self.assertNotIn("ssd", W.CFG.get("ignorar_varias_capacidades", []))
-        for loja, slugs in W.montar_buscas(W.CFG["categorias"]).items():
-            self.assertFalse(any("ssd" in str(s).lower() for s in slugs), loja)
+        self.assertIn("ssd512", W.PECAS_TOTAL)
+        c = lambda t: W.classificar("ssd512", W.CFG["categorias"]["ssd512"], {"titulo": t, "preco": 500.0, "loja": "kabum", "id": "1"}, 5.5)
+        for t in ("SSD Kingston 480GB A400, SATA, Leitura 500MB/s e Gravação 450MB/s - SA400S37/480G",
+                  "SSD 480GB Patriot Burst Elite, Sata Iii 6GB/s, Leitura 450MB/s"):
+            with self.subTest(aceita=t):
+                self.assertIsNotNone(c(t))
+        for t in ("SSD 480GB Sata 3 Mv480GB 520mb/s", "SSD Externo Kingston 512GB", "SSD Kingston 512GB M.2 2242 NVMe",
+                  "SSD Kingston A400 240GB 480GB 960GB", "SSD Kingston 1TB NV3 NVMe"):
+            with self.subTest(recusa=t):
+                self.assertIsNone(c(t))
 
     def test_linha_hd_mais_barato_mais_nic(self):
         hd = {"efetivo": 1500.0, "detalhe": "16 TB"}
@@ -294,6 +300,62 @@ class TestNic(BancoTemp):
         con2, eid2 = self.execucao("usd=5.5")
         self.assertIsNone(W.nic_opcional(con2, eid2))
         W.embeds_resumo(con2, eid2)
+
+
+class TestFonteGabinete(BancoTemp):
+    """Fonte e gabinete no total do servidor e ventilador de VRM que passava por placa-mãe (29/12/2026)."""
+
+    def classifica(self, cat, titulo):
+        return W.classificar(cat, W.CFG["categorias"][cat], {"titulo": titulo, "preco": 300.0, "loja": "kabum", "id": "1"}, 5.5)
+
+    def confere(self, cat, aceita, recusa):
+        for t in aceita:
+            with self.subTest(aceita=t):
+                self.assertIsNotNone(self.classifica(cat, t))
+        for t in recusa:
+            with self.subTest(recusa=t):
+                self.assertIsNone(self.classifica(cat, t))
+
+    def test_fonte(self):
+        self.confere("fonte", [
+            "Fonte Msi Mag A550bnl 550w 80 Plus Bronze Pfc Ativo C/ Cabo - Preto",
+            "Fonte Corsair CX Series CX650, 650W, 80 Plus Bronze, Com Cabo, Preto - CP-9020278-BR",
+            "Fonte Cooler Master Mwe V3 Gold 650w Atx 3.1 80 Plus Mpe-6502-acaag-3bbr"], [
+            "Fonte Atx De Alimentação Para Pc Bpc/5530smt 550w Cor Preto",            # genérica
+            "Fonte MSI MAG A600DN, 600W, 80 Plus White, PFC Ativo, Com Cabo, Preto",   # abaixo de Bronze
+            "Fonte Corsair Cx550 550w 80 Plus Bronze usada",
+            "Fonte Corsair RM850e, 850W, Cybenetics Gold, Preto",
+            "Placa Mãe MSI A520M-A PRO + 5 5500F + Memória XPG 8GB + Fonte 550W Bronze"])
+
+    def test_gabinete(self):
+        b = " [baia 3,5 na descricao]"
+        self.confere("gabinete", [
+            "Gabinete Gamer K-mex Mesh Cg-02c5, 3x Fans RGB, Usb 3.0, Atx, Preto" + b + " [cooler ate 160mm na descricao]",
+            "Gabinete Gamer Hayom, Mid Tower, ATX, Matx, Mini-itx, 3 Fans RGB, Mesh Frontal" + b], [
+            "Gabinete Gamer K-mex Mesh Cg-02c5, 3x Fans RGB, Atx, Preto",               # sem baia confirmada
+            "Gabinete Gamer Liketec Quest, Mid-Tower, M-ATX, 3x Fans, Preto" + b,
+            "Gabinete Office, Mini Tower, Micro-ATX e Mini-ITX, 2 Fans" + b,
+            "Gabinete Gamer Rise Mode X1, Mid Tower, ATX, Sem FANs, Preto" + b,
+            "Gabinete Gamer Liketec Matrix V2, ATX, 3 Ventoinhas" + b + " [cooler ate 150mm na descricao]"])
+
+    def test_marcas_da_descricao(self):
+        m = W.marcas_descricao("altura máxima do cooler de cpu: 160 mm. 1 x ssd 2,5” + 1 x hdd 3,5” ou 2 x hdd 3,5”")
+        self.assertIn("[baia 3,5 na descricao]", m)
+        self.assertIn("[cooler ate 160mm na descricao]", m)
+        self.assertIn("150mm", W.marcas_descricao("suporta CPU coolers de até 150mm"))
+        self.assertIn("159mm", W.marcas_descricao("Altura Máxima do Air Cooler (Processador): Até 159 mm • 2x Baias para HDD de 3.5\""))
+        self.assertEqual(W.marcas_descricao("USB 3.0 e conexão de 3,5 mm para fone"), "")
+
+    def test_ventilador_nao_e_placa(self):
+        self.confere("placa", ["Placa-mãe MACHINIST X99 MR9A PRO MAX LGA2011-3 Xeon E5 V3 V4 DDR4 ATX"], [
+            "Ventilador MACHINIST VRM adequado para MR9A PRO MAX/MR9S/MR9D PLUS Série X99 Placa-mãe Cooler MOS Fan"])
+
+    def test_entram_no_total(self):
+        con, eid = self.execucao("usd=5.5", [("fonte", "kabum", 330.0, ""), ("gabinete", "kabum", 160.0, "")])
+        soma, partes, faltam, _, _ = W.total_servidor(con, eid)
+        self.assertEqual(soma, 490.0)
+        self.assertNotIn("fonte", faltam)
+        self.assertNotIn("gabinete", faltam)
 
 
 class TestImposto(unittest.TestCase):

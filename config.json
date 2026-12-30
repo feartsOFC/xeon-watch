@@ -56,7 +56,8 @@
         "arquivo",
         "2 pecas",
         "2 unidades",
-        "cabo"
+        "cabo",
+        "ventilador|ventoinha|\\bfan\\b"
       ],
       "aliexpress_obs": "Na AliExpress o preço é o da variação mais barata do anúncio, que costuma ser só a placa, mesmo quando o título fala em kit."
     },
@@ -133,6 +134,35 @@
         "processador",
         "lrdimm"
       ]
+    },
+    "ssd512": {
+      "nome": "SSD ~512 GB (com ou sem DRAM)",
+      "unidade": "ssd",
+      "buscas": {
+        "shopee": [
+          "ssd nvme 512gb kingston",
+          "ssd nvme 500gb wd crucial",
+          "ssd sata 480gb kingston"
+        ],
+        "kabum": [
+          "ssd-512gb",
+          "ssd-500gb",
+          "ssd-480gb",
+          "ssd-nvme-512gb"
+        ]
+      },
+      "incluir": [
+        "^(hd )?ssd|nvme",
+        "\\b(480|500|512) ?gb",
+        "kingston|western digital|\\bwd\\b|crucial|samsung|sandisk|adata|\\bxpg\\b|lexar|patriot|\\bmsi\\b|kioxia|solidigm|hynix|corsair"
+      ],
+      "excluir": [
+        "externo|portatil|gaveta|adaptador|enclosure|\\bcase\\b",
+        "msata|2230|2242|2260",
+        "placa mae|computador completo|notebook completo|\\bkit\\b|mini ?pc",
+        "usad[ao]|recondicionad|seminov|saude|vitrine|replica"
+      ],
+      "obs": "Pedido de 29/12/2026: não precisa de DRAM. Marca conhecida e novo. Entram SATA 2,5\" e M.2 2280 de 480 a 512 GB. A MR9A Pro Max tem um M.2 NVMe e um M.2 SATA: conferir em qual o M.2 que já temos vai entrar antes de comprar outro M.2."
     },
     "hdd": {
       "nome": "HD para servidor/NAS (CMR, 24x7, 4 TB+)",
@@ -219,6 +249,60 @@
       "obs": "Exige torre com 4+ heatpipes (folga para os 120 W do 2680 v4). Na KaBuM o soquete e os heatpipes vêm da descrição do produto.",
       "socket_na_descricao": true
     },
+    "fonte": {
+      "nome": "Fonte ATX 550–750 W 80 Plus Bronze ou melhor",
+      "unidade": "fonte",
+      "buscas": {
+        "shopee": [
+          "fonte corsair cx550 80 plus bronze",
+          "fonte msi mag a650bn"
+        ],
+        "kabum": [
+          "fonte-550w",
+          "fonte-corsair-550w",
+          "fonte-650w-80-plus-bronze",
+          "fonte-msi-mag",
+          "fonte-cooler-master"
+        ]
+      },
+      "incluir": [
+        "^(nova )?fonte",
+        "corsair|\\bmsi\\b|cooler master|\\bxpg\\b|seasonic|be quiet|thermaltake|deepcool|montech|super flower",
+        "\\b(550|600|650|700|750) ?w",
+        "bronze|silver|gold|platinum|titanium"
+      ],
+      "excluir": [
+        "\\bsfx|\\btfx|\\bflex\\b|notebook",
+        "placa mae|gabinete|\\bkit\\b|cabo para|cabos para|adaptador",
+        "usad[ao]|recondicionad|seminov|vitrine|defeito"
+      ],
+      "obs": "Pico estimado do servidor: 215–265 W. Só marcas conhecidas e fonte nova. A MR9A usa 24 pinos + 1 EPS de 8 pinos (4+4). Conferir a tensão (bivolt) no anúncio."
+    },
+    "gabinete": {
+      "nome": "Gabinete ATX com baia de 3,5\" e ventilação",
+      "unidade": "gabinete",
+      "buscas": {
+        "kabum": [
+          "gabinete-atx",
+          "gabinete-mid-tower",
+          "gabinete-mesh-atx",
+          "gabinete-airflow"
+        ]
+      },
+      "incluir": [
+        "^gabinete",
+        "(?<!m-)(?<!m )(?<!micro-)(?<!micro )(?<!mini-)(?<!mini )\\batx",
+        "mesh|airflow|\\d ?x? ?(cooler |argb |rgb )*(fans?|ventoinhas?|coolers?)\\b",
+        "\\[baia 3,5 na descricao\\]"
+      ],
+      "excluir": [
+        "sem fans?\\b|s/ ?fans?\\b",
+        "\\[cooler ate 1([0-4]\\d|5[0-4])mm",
+        "\\bkit\\b|placa mae"
+      ],
+      "obs": "A MR9A Pro Max é ATX (303 × 215 mm): micro-ATX não serve. Só KaBuM, porque a baia de 3,5\" e a altura do cooler vêm da descrição do produto. Fica de fora quem declara menos de 155 mm para o cooler.",
+      "socket_na_descricao": true
+    },
     "nic": {
       "nome": "Placa de rede Intel i350/i210 (opcional)",
       "unidade": "nic",
@@ -253,6 +337,7 @@
   },
   "ignorar_varias_capacidades": [
     "ram",
+    "ssd512",
     "hdd"
   ]
 }
